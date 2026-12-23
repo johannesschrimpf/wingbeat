@@ -7,7 +7,9 @@ import logging
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+
+from wing.audio.soundcard import ALSA_ADDRESS
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +43,11 @@ class Settings(BaseModel):
     simulator_passages_per_minute: float = Field(12, ge=0, le=120)
     simulator_noise: float = Field(0.005, ge=0, le=0.2)
     """Loudness of the simulated background noise."""
+
+    @field_validator("device")
+    @classmethod
+    def _card_is_known_by_its_name_alone(cls, device: str | None) -> str | None:
+        return device and ALSA_ADDRESS.sub("", device)
 
     @model_validator(mode="after")
     def _frequency_range_is_not_empty(self) -> "Settings":

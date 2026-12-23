@@ -163,10 +163,18 @@ cd ~/wing && uv sync --no-dev
 ### 3. Start it automatically
 
 **On the Raspberry Pi**, install the service. From then on Wing starts with the Raspberry Pi, also
-after a power cut, and starts again if it ever stops because of an error:
+after a power cut, and starts again if it ever stops because of an error. If you have started Wing by
+hand, stop it first with Ctrl + C.
+
+Go to the folder that contains Wing. If yours is not `~/wing`, use its name here; the next command
+fills your folder and your user name into the service by itself:
 
 ```bash
-sed "s/USERNAME/$USER/g" ~/wing/raspberry-pi/wing.service | sudo tee /etc/systemd/system/wing.service
+cd ~/wing
+```
+
+```bash
+sed "s|USERNAME|$USER|; s|FOLDER|$PWD|" raspberry-pi/wing.service | sudo tee /etc/systemd/system/wing.service
 ```
 
 ```bash
@@ -194,8 +202,9 @@ it is plugged in, another program may be using it.
 The messages only go back to the last start of the Raspberry Pi: it keeps them in memory to spare the
 memory card.
 
-**A new version of Wing:** repeat the `rsync` command on the Mac and `uv sync --no-dev` on the
-Raspberry Pi, then type `sudo systemctl restart wing`. Your data stays as it is.
+**A new version of Wing:** repeat the `rsync` command on the Mac, or type `git pull` in Wing's folder
+if you got it from GitHub. Then type `uv sync --no-dev` in that folder on the Raspberry Pi and
+`sudo systemctl restart wing`. Your data stays as it is.
 
 **A backup of your data**, on the Mac:
 

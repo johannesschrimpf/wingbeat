@@ -9,8 +9,8 @@ StartLimitIntervalSec=0
 [Service]
 User=USERNAME
 SupplementaryGroups=audio
-WorkingDirectory=/home/USERNAME/wing
-ExecStart=/home/USERNAME/wing/.venv/bin/wing --host 0.0.0.0
+WorkingDirectory=FOLDER
+ExecStart="FOLDER/.venv/bin/wing" --host 0.0.0.0
 Restart=always
 RestartSec=5
 # The sound libraries report every kind of device they do not find. Wing's own messages say enough.
