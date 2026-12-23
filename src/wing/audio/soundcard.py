@@ -1,6 +1,8 @@
 """Records from a sound card with PyAudio."""
 
+import contextlib
 import queue
+import re
 import threading
 
 import numpy as np
@@ -11,6 +13,10 @@ from wing.audio.source import BLOCKS_PER_SECOND, AudioError
 SECONDS_WITHOUT_AUDIO = 2.0
 """After this long without any audio the card counts as unplugged."""
 
+ALSA_ADDRESS = re.compile(r" \((plug)?hw:\d+,\d+\)$")
+"""On Linux, PortAudio adds the card's address to its name: "USB Audio Device: Audio (hw:1,0)". The
+number can change with every restart, so it is never shown, saved or compared."""
+
 # PyAudio must not be started from two threads at the same moment.
 _starting = threading.Lock()
 
@@ -20,7 +26,7 @@ def list_input_devices() -> list[str]:
     with _starting:
         audio = pyaudio.PyAudio()
         try:
-            return [device["name"] for device in _inputs(audio)]
+            return list(dict.fromkeys(device["name"] for device in _inputs(audio)))
         finally:
             audio.terminate()
 
@@ -68,24 +74,40 @@ class SoundCard:
         return left_channel / 32768
 
     def close(self) -> None:
-        self._stream.stop_stream()
-        self._stream.close()
-        self._audio.terminate()
+        # An unplugged card cannot be stopped, but must be released: until then, PortAudio keeps
+        # its old list of cards and would not notice when the card is plugged in again.
+        for step in (self._stream.stop_stream, self._stream.close, self._audio.terminate):
+            with contextlib.suppress(OSError):
+                step()
 
 
 def _inputs(audio: pyaudio.PyAudio) -> list[dict]:
+    """All cards that can record, with names that stay the same after a restart."""
     devices = [audio.get_device_info_by_index(i) for i in range(audio.get_device_count())]
-    return [device for device in devices if device["maxInputChannels"] > 0]
+    if any(ALSA_ADDRESS.search(device["name"]) for device in devices):
+        # Linux also lists aliases such as "default". They can mean any card, so they are left out.
+        devices = [device for device in devices if ALSA_ADDRESS.search(device["name"])]
+    return [
+        device | {"name": ALSA_ADDRESS.sub("", device["name"])}
+        for device in devices
+        if device["maxInputChannels"] > 0
+    ]
 
 
 def _find_device(audio: pyaudio.PyAudio, name: str | None) -> dict:
     if name is None:
         # Never fall back to the default input: that is usually the computer's own microphone.
         raise AudioError("No sound card is chosen.")
-    for device in _inputs(audio):
-        if device["name"] == name:
-            return device
-    raise AudioError(f"The sound card “{name}” is not connected.")
+    name = ALSA_ADDRESS.sub("", name)
+    matching = [device for device in _inputs(audio) if device["name"] == name]
+    if not matching:
+        raise AudioError(f"The sound card “{name}” is not connected.")
+    if len(matching) > 1:
+        raise AudioError(
+            f"More than one connected sound card is called “{name}”, so they cannot be told apart. "
+            "Unplug all but one."
+        )
+    return matching[0]
 
 
 def _choose_format(audio: pyaudio.PyAudio, device: dict, wanted_rate: int) -> tuple[int, int]:

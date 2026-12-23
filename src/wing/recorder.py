@@ -22,7 +22,7 @@ from wing.detection.detector import (
     WingbeatDetector,
 )
 from wing.settings import Settings, save_settings
-from wing.storage import Detection, DetectionStore
+from wing.storage import Detection, DetectionStore, DiskFullError
 from wing.temperature import read_temperature
 
 log = logging.getLogger(__name__)
@@ -194,7 +194,9 @@ class Recorder:
             self._reopen.clear()
             try:
                 self._listen()
-            except AudioError as error:
+            except (AudioError, DiskFullError) as error:
+                if str(error) != self._error:  # not again with every attempt
+                    log.warning("%s", error)
                 self._reset(error=str(error))
             except Exception as error:
                 log.exception("Recording was interrupted")
@@ -207,11 +209,12 @@ class Recorder:
     def _listen(self) -> None:
         """Listens until it is stopped or another source is chosen."""
         settings = self.settings
+        store = self._stores[settings.source]
+        store.check_space()
         source = self._open_source(settings)
         try:
             self._reset()
             self.simulator = source if isinstance(source, Simulator) else None
-            store = self._stores[settings.source]
             detector = WingbeatDetector(source.sample_rate, settings)
             first_level = self.live.position
             received = 0
