@@ -33,6 +33,7 @@ export const en = {
     hzRange: "{from} to {to} Hz",
     perSecond: "per second",
     milliseconds: "Milliseconds",
+    seconds: "Seconds",
     percent: "{n} %",
     strength: "{frequency}, strength {strength}",
     tryingAgain: "Trying again every few seconds.",
@@ -78,7 +79,8 @@ export const en = {
     setThreshold: "Set threshold from background",
     today: "{insects} today.",
     todayAndNow: "{insects} today, {temperature} now.",
-    ignored: "{n} without a clear wing beat ignored since the start.",
+    ignored: "Ignored since the start: {n}.",
+    whyIgnored: "Why?",
     lastInsect: "Last insect",
     noInsect:
       "No insect yet. As soon as one passes the sensor, it is pinned to the curve above and saved.",
@@ -90,6 +92,43 @@ export const en = {
     clipping:
       "The signal is too loud for the sound card. Turn it down at the sensor or the card itself; the gain on this page cannot repair it.",
     constantlyLoud: "The signal stays above the threshold, so insects cannot be told apart.",
+  },
+
+  /** Why a peak on the curve was not saved. The labels are written on the curve. */
+  ignored: {
+    title: "Ignored signals",
+    explained:
+      "These peaks reached the threshold but were not saved as insects. A small ring marks them on the curve.",
+    restart: "Restart Wing to see why signals were ignored.",
+    showAll: "Show all {n}",
+
+    tooShortLabel: "too short",
+    tooShort:
+      "Only {duration} ms above the threshold, at least {needed} ms are needed. Usually just a click.",
+    tooShortHelp: "If it was an insect, lower “{setting}” in the [Settings](#settings).",
+
+    noWingbeatLabel: "no wing beat",
+    noWingbeat:
+      "No wing beat between {lowest} and {highest} Hz. Usually something slower, like a hand.",
+    noWingbeatHelp:
+      "For insects with slower wings, lower “{setting}” in the [Settings](#settings).",
+
+    fewLabel: "too few beats",
+    few: "Only {n} full wing beats, too few to be sure.",
+    fewHelp:
+      "If it was an insect, it must stay longer in the beam. Or lower “{setting}” in the [Settings](#settings); knocks are then saved more easily as well.",
+    fewSlow: "Only {n} full wing beats. Below {below} Hz, at least {fewest} are needed.",
+    fewNotMeasured: "Less than two wing beats, too few to measure.",
+    fewStayLonger: "If it was an insect, it must stay longer in the beam.",
+
+    irregularLabel: "irregular",
+    irregular: "Does not repeat regularly enough, like a knock.",
+    irregularHelp:
+      "If it was an insect, lower “{setting}” in the [Settings](#settings); knocks are then saved more easily as well.",
+
+    duration: "{duration} ms",
+    clarity: "{name} {clarity}, {needed} needed",
+    uncertain: "{frequency}, uncertain",
   },
 
   simulator: {
@@ -112,6 +151,17 @@ export const en = {
   closeup: {
     wingbeats: "Wing beats",
     frequencies: "Frequencies",
+    overTime: "Frequencies over time",
+    overTimeExplained:
+      "The lowest line is the wing beat, marked on the right. The evenly spaced lines above it are its overtones. If they wobble, the wing beat changed. A band at the very bottom is a slower movement, for example of the body.",
+    overTimeRestart: "Restart Wing to see how the frequencies change.",
+    frequencyAxis: "Frequency (Hz)",
+    point: "at {seconds} s, strength {strength}",
+    below: "below {strength}",
+    orMore: "{strength} or more",
+    strength: "Strength",
+    strengthExplained: "0 dB is the strongest point. 20 dB less is ten times weaker.",
+    shownRange: "Frequencies shown",
     noRecording: "No recording was kept of this insect.",
     play: "Play sound",
     download: "Download sound",
@@ -347,7 +397,7 @@ export const en = {
       "the signal repeats regularly (clarity of at least {clarity} now, 1 is perfect), and",
     ignoredDuration: "it stayed above the threshold for at least {duration} ms.",
     ignoredWhy:
-      "So there are three reasons to ignore a signal. It was **too short**, like a click. It has **no wing beat** in your range, like a hand: a hand is so strong that a part of it gets through the filter, but it moves more slowly than the wings you listen for. Or it is **irregular**, like a knock, which is loud but does not repeat. The [Live](#live) page counts the ignored signals. If knocks are still saved, raise the clarity in the [Settings](#settings).",
+      "So there are three reasons to ignore a signal. It was **too short**, like a click. It has **no wing beat** in your range, like a hand: a hand is so strong that a part of it gets through the filter, but it moves more slowly than the wings you listen for. Or it is **irregular**, like a knock, which is loud but does not repeat. The [Live](#live) page marks every ignored signal with a ring on the curve and explains for the last {last} what was missing and what helps. If knocks are still saved, raise the clarity in the [Settings](#settings).",
 
     thresholdTitle: "How to choose the threshold",
     threshold:
@@ -371,6 +421,8 @@ export const en = {
     spectrumExample: "Example: frequencies of the passage",
     spectrumExampleNote:
       "The wing beat at {wingbeat} Hz and its overtones at two and three times that",
+    changes:
+      "The wing beat can change during a passage. To see that, open an insect on the [Detections](#detections) page: “{title}” shows how strong each frequency is at each moment of its recording. The wing beat and its overtones are lines there, and they rise when the wings beat faster.",
     insectExample: "Example: insect",
     insectExampleNote: "Every wing beat looks like the one before. Clarity {clarity}",
     knockExample: "Example: knock",

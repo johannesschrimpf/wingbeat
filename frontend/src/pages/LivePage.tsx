@@ -1,5 +1,6 @@
 import { type DetectionPage, type Status, useData } from "../api";
 import { Closeup } from "../components/Closeup";
+import { IgnoredSignals } from "../components/IgnoredSignals";
 import { LiveStrip } from "../components/LiveStrip";
 import { SimulatorPanel } from "../components/SimulatorPanel";
 import { Slider } from "../components/Slider";
@@ -71,7 +72,18 @@ export function LivePage({ live, control, version }: Props) {
                 temperature: degrees(status.temperature_c),
               })}
               <br />
-              {status.ignored > 0 && fill(texts.live.ignored, { n: count(status.ignored) })}
+              {status.ignored > 0 && (
+                <>
+                  {fill(texts.live.ignored, { n: count(status.ignored) })}{" "}
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={() => document.getElementById("ignored")?.scrollIntoView()}
+                  >
+                    {texts.live.whyIgnored}
+                  </button>
+                </>
+              )}
             </p>
           )}
         </div>
@@ -112,6 +124,7 @@ export function LivePage({ live, control, version }: Props) {
           <a href="#detections">{texts.live.allDetections}</a>
         </section>
       </div>
+      {status && <IgnoredSignals ignored={status.ignored} signals={status.last_ignored} />}
     </main>
   );
 }

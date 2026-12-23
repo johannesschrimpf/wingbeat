@@ -34,7 +34,7 @@ class Settings(BaseModel):
     Below 50, Wing also looks for slow wing beats, which takes more time (see `detector.py`)."""
     min_duration_ms: float = Field(20, ge=0, le=1_000)
     """Shorter signals are ignored as clicks."""
-    min_clarity: float = Field(0.6, ge=0, le=1)
+    min_clarity: float = Field(0.55, ge=0, le=1)
     """How regular the signal must be; lower values accept more, including knocks and noise."""
 
     save_recordings: bool = True

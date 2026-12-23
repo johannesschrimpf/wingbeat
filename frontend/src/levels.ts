@@ -48,6 +48,15 @@ export class LevelBuffer {
     return this.has(number) ? this.values[number % this.size] : 0;
   }
 
+  /** The number of the highest level from `first` on, before `end`. */
+  highest(first: number, end: number): number {
+    let highest = first;
+    for (let number = first + 1; number < end; number++) {
+      if (this.at(number) > this.at(highest)) highest = number;
+    }
+    return highest;
+  }
+
   /** The raw signal, or null where none was received. */
   rawAt(number: number): Raw | null {
     const low = this.lows[number % this.size];

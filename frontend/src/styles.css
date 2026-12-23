@@ -11,6 +11,8 @@
   --pin: #c26a00; /* insects, as if caught in amber */
   --danger: #b3261e;
   --warning: #ffe2b0;
+  /* Strength, from nothing (the surface) to strong, in steps of equal lightness */
+  --strengths: #ffffff, #acebff, #67d1f4, #36b2dd, #0093c2, #0074a0, #00567d, #033a5a, #0d2131;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -27,6 +29,7 @@
     --pin: #d5861a;
     --danger: #ff8a80;
     --warning: #4d3508;
+    --strengths: #16262b, #00414f, #005b6c, #00778b, #0e94a9, #46b0c2, #75cbd8, #a6e4ed, #dffcff;
   }
 }
 
@@ -371,6 +374,51 @@ input[type="range"] {
   font-variant-numeric: tabular-nums;
 }
 
+.ignored {
+  padding-block: 0 64px;
+}
+
+.ignored > p {
+  max-width: 70ch;
+}
+
+.ignored > ol {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ignored > ol > li {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 0 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ignored time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ignored li p {
+  max-width: 80ch;
+}
+
+.ignored strong {
+  font-weight: 600;
+}
+
+.ignored ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  padding: 0;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
 .simulator {
   display: grid;
   gap: 16px;
@@ -409,6 +457,47 @@ figcaption {
 
 figcaption small {
   font-weight: 400;
+}
+
+.spectrogram figcaption small {
+  max-width: 100ch;
+}
+
+.spectrogram .chart {
+  margin-top: 6px;
+}
+
+.spectrogram-scale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 24px;
+  margin-top: 8px;
+}
+
+.spectrogram-scale p,
+.spectrogram-scale > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.spectrogram-scale span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spectrogram-scale i {
+  width: 120px;
+  height: 12px;
+  border: 1px solid var(--axis);
+  background: linear-gradient(to right, var(--strengths));
+}
+
+.spectrogram-scale > div {
+  gap: 16px;
+  margin-left: auto;
 }
 
 /* Filter */
@@ -662,6 +751,31 @@ th {
   fill: var(--ink);
   font-size: 14px;
   font-weight: 600;
+}
+
+.chart .heat {
+  position: absolute;
+  overflow: hidden;
+  outline: 1px solid var(--axis);
+}
+
+.chart .heat canvas {
+  position: absolute;
+  height: 100%;
+}
+
+.chart .heat + svg {
+  position: relative;
+}
+
+.chart .pointer {
+  fill: var(--pin);
+}
+
+.chart .ring {
+  fill: none;
+  stroke: var(--pin);
+  stroke-width: 2;
 }
 
 .tooltip {
@@ -945,5 +1059,9 @@ h3 {
 
   .reading strong {
     font-size: 40px;
+  }
+
+  .ignored > ol > li {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import type { IgnoredSignal } from "../api";
 import { linear } from "../charts/scale";
 import { amount, hz, plain, time } from "../format";
+import { explainIgnored } from "../ignored";
 import { fill, texts } from "../language";
 import { type LevelBuffer, type Raw, rawRange, toView, type View } from "../levels";
 import { LEVELS_PER_SECOND, type Live, type Pin } from "../live";
@@ -12,6 +14,7 @@ const HEIGHT = 340;
 const BOTTOM = HEIGHT - 26;
 const TOP = 104; // the space above is for the labels
 const LABEL = { width: 76, height: 36, rows: 2 };
+const RING = { radius: 4, labelGap: 10 }; // marks an ignored signal
 const LEVEL_TICKS = [0.01, 0.1, 0.25, 0.5, 1];
 const LOWEST_THRESHOLD = 0.001;
 const STORED_VIEW = "wing.live-view";
@@ -29,7 +32,8 @@ interface Props {
 }
 
 /**
- * The last seconds of the signal, as level or raw. Every detected insect is pinned where it passed.
+ * The last seconds of the signal, as level or raw. Every detected insect is pinned where it passed;
+ * a small ring marks what was ignored.
  */
 export function LiveStrip({ live, threshold, onThreshold }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -39,6 +43,8 @@ export function LiveStrip({ live, threshold, onThreshold }: Props) {
   const currentView = useRef(view);
   currentView.current = view;
   const { levels, pins } = live;
+  const ignored = useRef<IgnoredSignal[]>([]);
+  ignored.current = live.status?.last_ignored ?? [];
 
   useEffect(() => {
     const element = canvas.current!;
@@ -62,7 +68,15 @@ export function LiveStrip({ live, threshold, onThreshold }: Props) {
         element.height = Math.round(HEIGHT * scale);
       }
       context.setTransform(scale, 0, 0, scale, 0, 0);
-      const strip = { context, width, end: shownEnd, levels, pins, colors: readColors(element) };
+      const strip = {
+        context,
+        width,
+        end: shownEnd,
+        levels,
+        pins,
+        ignored: ignored.current,
+        colors: readColors(element),
+      };
       if (currentView.current === "raw") range = drawRaw(strip, range);
       else drawLevel(strip, currentThreshold.current);
       frame = requestAnimationFrame(draw);
@@ -176,6 +190,7 @@ interface Strip {
   end: number;
   levels: LevelBuffer;
   pins: Pin[];
+  ignored: IgnoredSignal[];
   colors: Colors;
 }
 
@@ -217,6 +232,7 @@ function drawLevel(strip: Strip, threshold: number) {
   line(context, 0, toY(threshold), width, toY(threshold));
   context.setLineDash([]);
 
+  drawIgnored(strip, (number) => toY(levels.at(number)));
   drawPins(strip, ({ detection }) => toY(detection.amplitude));
 }
 
@@ -262,6 +278,7 @@ function drawRaw(strip: Strip, previousRange: number): number {
     context.textAlign = "left";
   }
 
+  drawIgnored(strip, (number) => rawToY(levels.rawAt(number)?.high ?? 0));
   drawPins(strip, ({ at, detection }) => {
     let highest = 0;
     const until = at + (detection.duration_ms / 1000) * LEVELS_PER_SECOND;
@@ -309,6 +326,44 @@ function drawTickLabels({ context, colors }: Strip, ticks: number[], toY: (value
     context.strokeText(text, 12, y);
     context.fillText(text, 12, y);
   }
+}
+
+/**
+ * A small ring on the peak of every ignored signal, with the reason in a word or two. Where there
+ * is no room for all of them, the newest are named. Grey and without a pin, because nothing was
+ * caught. `yAt` says where the curve is.
+ */
+function drawIgnored(strip: Strip, yAt: (number: number) => number) {
+  const { context, width, levels, ignored, colors } = strip;
+  context.font = `12px ${colors.font}`;
+  context.textAlign = "center";
+  let free = Infinity; // there is still room for text to the left of this
+  for (const signal of ignored.toReversed()) {
+    const end = signal.at + (signal.duration_ms / 1000) * LEVELS_PER_SECOND;
+    const peak = levels.highest(signal.at, end);
+    const x = toX(strip, peak);
+    if (x < -LABEL.width || x > width) continue;
+    const y = yAt(peak);
+
+    context.beginPath();
+    context.arc(x, y, RING.radius, 0, 2 * Math.PI);
+    context.fillStyle = colors.label;
+    context.fill();
+    context.strokeStyle = colors.muted;
+    context.lineWidth = 1.5;
+    context.stroke();
+
+    const { label } = explainIgnored(signal);
+    const half = context.measureText(label).width / 2;
+    if (x + half > free) continue;
+    free = x - half - 8;
+    context.strokeStyle = colors.label;
+    context.fillStyle = colors.muted;
+    context.lineWidth = 5;
+    context.strokeText(label, x, y - RING.radius - RING.labelGap);
+    context.fillText(label, x, y - RING.radius - RING.labelGap);
+  }
+  context.textAlign = "left";
 }
 
 /** Pins every insect to the curve; `tipOf` says where the curve is. */

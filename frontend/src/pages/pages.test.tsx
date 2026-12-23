@@ -46,6 +46,16 @@ test("the explanation contains the current settings, written in German", () => {
   expect(text).toContain('value="0,6"');
 });
 
+test("the explanation says where to find the reasons for ignored signals", () => {
+  expect(read("en")).toMatch(/marks every ignored signal .* last 20/);
+  expect(read("de")).toMatch(/markiert jedes ignorierte Signal .* letzten 20/);
+});
+
+test("the explanation says where the change of the wing beat is shown", () => {
+  expect(read("en")).toMatch(/“Frequencies over time” shows/);
+  expect(read("de")).toMatch(/„Frequenzen im Verlauf“ zeigt/);
+});
+
 test("the explanation says which searches run with the current settings", () => {
   expect(read("en", { min_frequency: 10 })).toContain("second search is on now");
   expect(read("en", { min_frequency: 50 })).toContain("second search is off now");

@@ -28,6 +28,7 @@ from wing.analysis import Analysis, analyse
 from wing.audio.simulator import SPECIES, Simulator
 from wing.audio.soundcard import list_input_devices
 from wing.detection.closeup import Closeup, closeup
+from wing.detection.spectrogram import Spectrogram, spectrogram
 from wing.export import to_csv, to_excel
 from wing.recorder import Recorder, Status
 from wing.sample_data import add_sample_data
@@ -104,6 +105,9 @@ def create_app(recorder: Recorder) -> FastAPI:
             raise Problem(404, "detection_gone", "This detection does not exist any more.")
         return detection
 
+    def no_recording() -> Problem:
+        return Problem(404, "no_recording", "No recording was kept of this detection.")
+
     def get_simulator() -> Simulator:
         if recorder.simulator is None:
             text = "The simulator is not running. Choose it in the settings."
@@ -160,15 +164,25 @@ def create_app(recorder: Recorder) -> FastAPI:
     @app.get("/api/detections/{detection_id}")
     def show_detection(detection: KnownDetection) -> DetectionDetail:
         recording = recorder.store.load_recording(detection)
-        return DetectionDetail(
-            detection, closeup(*recording, recorder.settings) if recording else None
-        )
+        if not recording:
+            return DetectionDetail(detection, None)
+        shown = closeup(*recording, recorder.settings, frequency=detection.frequency_hz)
+        return DetectionDetail(detection, shown)
+
+    @app.get("/api/detections/{detection_id}/spectrogram")
+    def show_spectrogram(detection: KnownDetection, full: bool = False) -> Spectrogram:
+        """How the frequencies change. `full` shows all of them, not only those that fit."""
+        recording = recorder.store.load_recording(detection)
+        shown = recording and spectrogram(*recording, detection.frequency_hz, full=full)
+        if not shown:
+            raise no_recording()
+        return shown
 
     @app.get("/api/detections/{detection_id}/recording")
     def download_recording(detection: KnownDetection) -> FileResponse:
         path = recorder.store.recording_path(detection)
         if path is None:
-            raise Problem(404, "no_recording", "No recording was kept of this detection.")
+            raise no_recording()
         return FileResponse(path, media_type="audio/wav", filename=path.name)
 
     @app.delete("/api/detections/{detection_id}", status_code=204)

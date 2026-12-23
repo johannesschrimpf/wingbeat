@@ -3,6 +3,7 @@ import analysis from "../../src/wing/analysis.py?raw";
 import detector from "../../src/wing/detection/detector.py?raw";
 import frequency from "../../src/wing/detection/frequency.py?raw";
 import recorder from "../../src/wing/recorder.py?raw";
+import settings from "../../src/wing/settings.py?raw";
 import * as fixed from "./fixedValues";
 import { LEVELS_PER_SECOND } from "./live";
 
@@ -22,6 +23,7 @@ test("the explanation states the values that the detector uses", () => {
   expect(fixed.LONGEST_PASSAGE_SECONDS).toBe(slices("LONGEST_PASSAGE"));
   expect(fixed.MEASURED_SECONDS).toBe(slices("MEASURED_PART"));
   expect(fixed.BACKGROUND_SECONDS).toBe(slices("BACKGROUND_WINDOW"));
+  expect(fixed.LAST_IGNORED).toBe(python(detector, "LAST_IGNORED = "));
   expect(fixed.FILTER_LOW_FACTOR).toBe(python(detector, "min_frequency \\* "));
   expect(fixed.FILTER_HIGH_FACTOR).toBe(python(detector, "max_frequency \\* "));
   expect(fixed.HIGHEST_FILTER_SHARE).toBe(python(detector, "sample_rate \\* "));
@@ -36,6 +38,7 @@ test("the explanation of the second search states the values that it uses", () =
 
 test("the explanation states the other values that the program uses", () => {
   expect(frequency).toContain("OVERTONES_TO_TRY = (1, 2, 3, 4)");
+  expect(fixed.LOWEST_LIMIT_HZ).toBe(python(settings, "min_frequency: float = Field.*ge="));
   expect(fixed.CLIPPING_LEVEL).toBe(python(recorder, "CLIPPING_LEVEL = "));
   expect(fixed.RETRY_SECONDS).toBe(python(recorder, "retry_seconds: float = "));
   expect(fixed.FEWEST_FOR_TREND).toBe(python(analysis, "FEWEST_FOR_TREND = "));

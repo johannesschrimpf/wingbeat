@@ -30,6 +30,7 @@ export const de: Texts = {
     hzRange: "{from} bis {to} Hz",
     perSecond: "pro Sekunde",
     milliseconds: "Millisekunden",
+    seconds: "Sekunden",
     percent: "{n} %",
     strength: "{frequency}, Stärke {strength}",
     tryingAgain: "Alle paar Sekunden folgt ein neuer Versuch.",
@@ -77,7 +78,8 @@ export const de: Texts = {
     setThreshold: "Schwelle nach Grundrauschen setzen",
     today: "Heute {insects}.",
     todayAndNow: "Heute {insects}, jetzt {temperature}.",
-    ignored: "Seit dem Start ohne klaren Flügelschlag ignoriert: {n}.",
+    ignored: "Seit dem Start ignoriert: {n}.",
+    whyIgnored: "Warum?",
     lastInsect: "Letztes Insekt",
     noInsect:
       "Noch kein Insekt. Sobald eines am Sensor vorbeifliegt, wird es oben an die Kurve geheftet und gespeichert.",
@@ -90,6 +92,44 @@ export const de: Texts = {
       "Das Signal ist zu stark für die Soundkarte. Verringere es am Sensor oder an der Soundkarte selbst; die Verstärkung auf dieser Seite kann das nicht beheben.",
     constantlyLoud:
       "Das Signal bleibt über der Schwelle, deshalb lassen sich einzelne Insekten nicht unterscheiden.",
+  },
+
+  /** Why a peak on the curve was not saved. The labels are written on the curve. */
+  ignored: {
+    title: "Ignorierte Signale",
+    explained:
+      "Diese Ausschläge haben die Schwelle erreicht, wurden aber nicht als Insekt gespeichert. Auf der Kurve sind sie mit einem kleinen Ring markiert.",
+    restart: "Starte Wing neu, um zu sehen, warum Signale ignoriert wurden.",
+    showAll: "Alle {n} anzeigen",
+
+    tooShortLabel: "zu kurz",
+    tooShort:
+      "Nur {duration} ms über der Schwelle, nötig sind mindestens {needed} ms. Meist nur ein Knackser.",
+    tooShortHelp:
+      "War es ein Insekt, verringere „{setting}“ in den [Einstellungen](#settings).",
+
+    noWingbeatLabel: "kein Flügelschlag",
+    noWingbeat:
+      "Kein Flügelschlag zwischen {lowest} und {highest} Hz. Meist etwas Langsameres, wie eine Hand.",
+    noWingbeatHelp:
+      "Für Insekten mit langsameren Flügeln verringere „{setting}“ in den [Einstellungen](#settings).",
+
+    fewLabel: "zu wenige Schläge",
+    few: "Nur {n} ganze Flügelschläge, zu wenige, um sicher zu sein.",
+    fewHelp:
+      "War es ein Insekt, muss es länger im Strahl bleiben. Oder verringere „{setting}“ in den [Einstellungen](#settings); dann wird aber auch Klopfen leichter gespeichert.",
+    fewSlow: "Nur {n} ganze Flügelschläge. Unter {below} Hz sind mindestens {fewest} nötig.",
+    fewNotMeasured: "Weniger als zwei Flügelschläge, zu wenige zum Messen.",
+    fewStayLonger: "War es ein Insekt, muss es länger im Strahl bleiben.",
+
+    irregularLabel: "unregelmäßig",
+    irregular: "Wiederholt sich nicht regelmäßig genug, wie Klopfen.",
+    irregularHelp:
+      "War es ein Insekt, verringere „{setting}“ in den [Einstellungen](#settings); dann wird aber auch Klopfen leichter gespeichert.",
+
+    duration: "{duration} ms",
+    clarity: "{name} {clarity}, nötig {needed}",
+    uncertain: "{frequency}, unsicher",
   },
 
   simulator: {
@@ -112,6 +152,17 @@ export const de: Texts = {
   closeup: {
     wingbeats: "Flügelschläge",
     frequencies: "Frequenzen",
+    overTime: "Frequenzen im Verlauf",
+    overTimeExplained:
+      "Die unterste Linie ist der Flügelschlag, rechts markiert. Die Linien in gleichen Abständen darüber sind seine Obertöne. Wackeln sie, hat sich der Flügelschlag verändert. Ein Streifen ganz unten ist eine langsamere Bewegung, zum Beispiel des Körpers.",
+    overTimeRestart: "Starte Wing neu, um zu sehen, wie sich die Frequenzen verändern.",
+    frequencyAxis: "Frequenz (Hz)",
+    point: "bei {seconds} s, Stärke {strength}",
+    below: "unter {strength}",
+    orMore: "{strength} oder mehr",
+    strength: "Stärke",
+    strengthExplained: "0 dB ist die stärkste Stelle. 20 dB weniger ist zehnmal schwächer.",
+    shownRange: "Gezeigte Frequenzen",
     noRecording: "Von diesem Insekt wurde keine Aufnahme gespeichert.",
     play: "Ton abspielen",
     download: "Ton herunterladen",
@@ -353,7 +404,7 @@ export const de: Texts = {
       "das Signal sich regelmäßig wiederholt (Regelmäßigkeit jetzt mindestens {clarity}, 1 ist perfekt) und",
     ignoredDuration: "es mindestens {duration} ms über der Schwelle war.",
     ignoredWhy:
-      "Es gibt also drei Gründe, ein Signal zu ignorieren. Es war **zu kurz**, wie ein Knackser. Es hat **keinen Flügelschlag** in deinem Bereich, wie eine Hand: Sie ist so stark, dass ein Teil davon durch den Filter kommt, aber sie bewegt sich langsamer als die gesuchten Flügel. Oder es ist **unregelmäßig**, wie Klopfen, das laut ist, sich aber nicht wiederholt. Die [Live](#live)-Seite zählt die ignorierten Signale. Wird Klopfen trotzdem gespeichert, erhöhe die Regelmäßigkeit in den [Einstellungen](#settings).",
+      "Es gibt also drei Gründe, ein Signal zu ignorieren. Es war **zu kurz**, wie ein Knackser. Es hat **keinen Flügelschlag** in deinem Bereich, wie eine Hand: Sie ist so stark, dass ein Teil davon durch den Filter kommt, aber sie bewegt sich langsamer als die gesuchten Flügel. Oder es ist **unregelmäßig**, wie Klopfen, das laut ist, sich aber nicht wiederholt. Die [Live](#live)-Seite markiert jedes ignorierte Signal mit einem Ring auf der Kurve und erklärt bei den letzten {last}, was gefehlt hat und was hilft. Wird Klopfen trotzdem gespeichert, erhöhe die Regelmäßigkeit in den [Einstellungen](#settings).",
 
     thresholdTitle: "Wie du die Schwelle wählst",
     threshold:
@@ -377,6 +428,8 @@ export const de: Texts = {
     spectrumExample: "Beispiel: Frequenzen des Durchflugs",
     spectrumExampleNote:
       "Der Flügelschlag bei {wingbeat} Hz und seine Obertöne beim Doppelten und Dreifachen",
+    changes:
+      "Der Flügelschlag kann sich während des Durchflugs verändern. Um das zu sehen, öffne ein Insekt auf der Seite [Erfasste Insekten](#detections): „{title}“ zeigt, wie stark jede Frequenz in jedem Moment der Aufnahme ist. Der Flügelschlag und seine Obertöne sind dort Linien, und sie steigen, wenn die Flügel schneller schlagen.",
     insectExample: "Beispiel: Insekt",
     insectExampleNote: "Jeder Flügelschlag sieht aus wie der vorige. Regelmäßigkeit {clarity}",
     knockExample: "Beispiel: Klopfen",

@@ -33,7 +33,8 @@ def closeup(
     lowest, highest = settings.min_frequency, settings.max_frequency
     waveform_seconds, spectrum_seconds = WAVEFORM_SECONDS, SPECTRUM_SECONDS
     if frequency is not None and frequency < SLOW_BELOW:
-        highest = min(highest, SLOW_BELOW)
+        # The settings may have changed since then, so make sure that this wing beat is included.
+        lowest, highest = min(lowest, frequency), min(highest, SLOW_BELOW)
         waveform_seconds, spectrum_seconds = SLOW_WAVEFORM_SECONDS, SLOW_SPECTRUM_SECONDS
     elif highest > SLOW_BELOW:
         lowest = max(lowest, SLOW_BELOW)  # without the slow shadow of the body

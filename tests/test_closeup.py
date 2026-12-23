@@ -23,3 +23,11 @@ def test_shows_several_beats_and_the_frequency_of_a_slow_insect():
     strongest = max(shown.spectrum, key=lambda point: point[1])
     assert strongest[0] == pytest.approx(5, abs=0.5)
     assert shown.waveform[-1][0] / 1000 * 5 > 4  # wing beats
+
+
+@pytest.mark.parametrize("lowest", [50, 100])
+def test_still_shows_a_slow_insect_after_the_limit_was_raised(lowest):
+    shown = closeup(slow_insect(8, 1), RATE, Settings(min_frequency=lowest), frequency=8)
+
+    strongest = max(shown.spectrum, key=lambda point: point[1])
+    assert strongest[0] == pytest.approx(8, abs=1)

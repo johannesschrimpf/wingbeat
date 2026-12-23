@@ -15,32 +15,42 @@ interface Props {
   xTicks: Tick[];
   yTicks: Tick[];
   xLabel: string;
+  yLabel?: string;
   /** Room for the numbers of the vertical axis. */
   left?: number;
+  right?: number;
+  /** A picture behind the chart. It replaces the grid, which would cross out what it shows. */
+  background?: ReactNode;
   tooltip: { x: number; y: number; value: string; detail?: string } | null;
   /** Position of the mouse inside the chart, or null when it has left. */
   onPoint: (position: { x: number; y: number } | null) => void;
   /** Arrow keys: one step to the left (-1) or right (1). */
   onStep?: (direction: -1 | 1) => void;
+  /** Arrow keys: one step down (-1) or up (1). */
+  onStepUp?: (direction: -1 | 1) => void;
   children: ReactNode;
 }
 
 /** Axes, grid and tooltip; the same for every chart. */
 export function ChartFrame(props: Props) {
-  const { width, height, label, xTicks, yTicks, xLabel, tooltip, onPoint, onStep, children } = props;
+  const { width, height, label, xTicks, yTicks, xLabel, yLabel, background, tooltip } = props;
+  const { onPoint, onStep, onStepUp, children } = props;
   const left = props.left ?? MARGIN.left;
-  const right = width - MARGIN.right;
+  const right = width - (props.right ?? MARGIN.right);
   const bottom = height - MARGIN.bottom;
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key] as -1 | 1 | undefined;
-    if (!direction || !onStep) return;
+    const step = { ArrowLeft: onStep, ArrowRight: onStep, ArrowDown: onStepUp, ArrowUp: onStepUp }[
+      event.key
+    ];
+    if (!step) return;
     event.preventDefault();
-    onStep(direction);
+    step(event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : 1);
   };
 
   return (
     <div className="chart" style={{ height }}>
+      {background}
       <svg
         width={width}
         height={height}
@@ -57,7 +67,7 @@ export function ChartFrame(props: Props) {
       >
         {yTicks.map(({ at, label }) => (
           <g key={label}>
-            <line className="grid" x1={left} x2={right} y1={at} y2={at} />
+            {!background && <line className="grid" x1={left} x2={right} y1={at} y2={at} />}
             <text className="tick" x={left - 8} y={at} dy="0.32em" textAnchor="end">
               {label}
             </text>
@@ -73,6 +83,15 @@ export function ChartFrame(props: Props) {
         <text className="tick" x={(left + right) / 2} y={height - 5} textAnchor="middle">
           {xLabel}
         </text>
+        {yLabel && (
+          <text
+            className="tick"
+            textAnchor="middle"
+            transform={`translate(12 ${(MARGIN.top + bottom) / 2}) rotate(-90)`}
+          >
+            {yLabel}
+          </text>
+        )}
       </svg>
       {tooltip && (
         <div

@@ -165,6 +165,7 @@ function Row({ detection, highest, open, onToggle, onDeleted }: RowProps) {
           <td colSpan={6}>
             <Closeup
               id={detection.id}
+              overTime
               actions={<DeleteButton detection={detection} onDeleted={onDeleted} />}
             />
           </td>

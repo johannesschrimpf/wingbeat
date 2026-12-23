@@ -1,3 +1,4 @@
+import base64
 import io
 import time
 from datetime import datetime, timedelta
@@ -6,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from signals import RATE, passage
+from signals import RATE, passage, slow_insect
 from wing import app as app_module
 from wing.app import create_app
 from wing.audio.source import AudioError
@@ -86,10 +87,49 @@ def test_detail_shows_waveform_and_spectrum(client, recorder):
     assert milliseconds[-1] == pytest.approx(100, abs=2)
 
 
+def test_detail_of_a_slow_insect_shows_several_wingbeats(client, recorder):
+    client.patch("/api/settings", json={"min_frequency": 2})
+    detection = recorder.store.add(
+        time=NOW,
+        frequency_hz=8,
+        amplitude=0.4,
+        clarity=0.9,
+        duration_ms=1000,
+        temperature_c=20,
+        gain=1,
+        recording=(slow_insect(8, 1), RATE),
+    )
+
+    shown = client.get(f"/api/detections/{detection.id}").json()["closeup"]
+
+    strongest = max(shown["spectrum"], key=lambda point: point[1])
+    assert strongest[0] == pytest.approx(8, abs=1)
+    assert shown["waveform"][-1][0] / 1000 * 8 > 4  # wing beats
+
+
 def test_detail_without_recording(client, recorder):
     detection = add(recorder)
 
     assert client.get(f"/api/detections/{detection.id}").json()["closeup"] is None
+
+
+def test_spectrogram_reaches_as_high_as_fits_or_as_possible(client, recorder):
+    detection = add(recorder, frequency=60, with_recording=True)
+    path = f"/api/detections/{detection.id}/spectrogram"
+
+    fitting = client.get(path).json()
+    full = client.get(path, params={"full": True}).json()
+
+    assert (fitting["highest_hz"], full["highest_hz"]) == (1200, 5000)
+    assert fitting["seconds"] == full["seconds"] == 0.2
+    for shown in (fitting, full):
+        assert len(base64.b64decode(shown["strengths"])) == shown["columns"] * shown["rows"]
+
+
+def test_spectrogram_without_recording(client, recorder):
+    response = client.get(f"/api/detections/{add(recorder).id}/spectrogram")
+
+    assert (response.status_code, response.json()["code"]) == (404, "no_recording")
 
 
 def test_downloads_the_recording(client, recorder):
@@ -208,6 +248,21 @@ def test_live_stream_delivers_the_raw_signal_with_every_level(client, recorder):
 
     assert len(message["raw_low"]) == len(message["raw_high"]) == len(message["levels"]) > 0
     assert min(message["raw_low"]) < 0 < max(message["raw_high"])
+
+
+def test_live_stream_says_why_a_signal_was_ignored(client, recorder):
+    wait_for(client, lambda: recorder.simulator)
+    client.post("/api/simulator/knock")
+    wait_for(client, lambda: recorder.status().last_ignored)
+
+    with client.websocket_connect("/api/live") as live:
+        message = live.receive_json()
+
+    (ignored,) = message["status"]["last_ignored"]
+    assert ignored["reason"] in ("irregular", "no_wingbeat")  # not every knock is the same
+    assert 0 <= ignored["at"] < message["position"]
+    assert datetime.fromisoformat(ignored["time"]) - NOW < timedelta(minutes=5)
+    assert message["detections"] == []
 
 
 def test_simulator_can_knock(client, recorder):

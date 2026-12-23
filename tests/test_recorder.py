@@ -7,11 +7,14 @@ from datetime import datetime, timedelta
 import numpy as np
 import pytest
 
+from signals import knock, noise, tone
 from wing import storage
 from wing.audio.source import AudioError
 from wing.detection.detector import DetectorResult
 from wing.recorder import HISTORY_SECONDS, LiveFeed, Recorder
 from wing.settings import Settings, load_settings
+
+RATE = 44_100
 
 
 def wait_until(condition, seconds=4):
@@ -28,7 +31,7 @@ class ConstantSource:
     """Delivers the same value for ever."""
 
     name = "Test card"
-    sample_rate = 44_100
+    sample_rate = RATE
 
     def __init__(self, value=0.0):
         self.value = value
@@ -36,6 +39,24 @@ class ConstantSource:
     def read(self):
         time.sleep(0.002)
         return np.full(2205, self.value)
+
+    def close(self):
+        pass
+
+
+class Playback:
+    """Delivers this audio much faster than in real time, then silence."""
+
+    name = "Test card"
+    sample_rate = RATE
+
+    def __init__(self, audio):
+        self.audio = audio
+
+    def read(self):
+        time.sleep(0.0005)
+        block, self.audio = self.audio[:2205], self.audio[2205:]
+        return np.append(block, np.zeros(2205 - len(block)))
 
     def close(self):
         pass
@@ -102,6 +123,78 @@ def test_live_feed_marks_the_detection_on_the_level_curve(start):
     assert others == []
     assert detection.frequency_hz == pytest.approx(230, rel=0.02)
     assert max(update.levels[at - first_level : at - first_level + 25]) == max(update.levels)
+
+
+def test_an_ignored_signal_is_explained_but_never_saved(start, tmp_path):
+    signals = noise(3, level=0.0005)
+    signals[RATE:][: RATE * 12 // 100] += knock(0.1)
+    recorder = start(quiet(gain=5, threshold=0.04), open_source=lambda settings: Playback(signals))
+
+    (ignored,) = wait_until(lambda: recorder.status().last_ignored)
+
+    assert ignored.reason == "irregular"
+    assert ignored.clarity < 0.6
+    assert ignored.frequency_hz > 50
+    assert ignored.duration_ms > 0
+    assert ignored.amplitude > recorder.settings.threshold
+    assert recorder.status().ignored == 1
+    assert list(tmp_path.rglob("*.wav")) == list(tmp_path.rglob("*.csv")) == []
+
+
+def test_time_and_place_on_the_curve_belong_to_the_same_ignored_signal(start):
+    recorder = start()
+    wait_until(lambda: is_listening(recorder))
+
+    recorder.simulator.knock()
+    (ignored,) = wait_until(lambda: recorder.status().last_ignored)
+    update, now = recorder.live.since(0), datetime.now().astimezone()
+
+    first_level = update.position - len(update.levels)
+    passing = update.levels[ignored.at - first_level :][: int(ignored.duration_ms / 10)]
+    assert max(passing) == max(update.levels) == ignored.amplitude
+    age = timedelta(seconds=(update.position - ignored.at) / 100)
+    assert abs(now - age - ignored.time) < timedelta(seconds=0.5)
+
+
+def test_ignored_signals_stay_listed_longer_than_the_curve(start):
+    """A page that is opened later should still say why."""
+    signals = noise(HISTORY_SECONDS + 5, level=0.0005)
+    for second in (1, 2):  # both are a single movement, far slower than a wing beat
+        signals[second * RATE :][: RATE // 5] += 0.5 * np.hanning(RATE // 5) * tone(20, 0.2)
+    recorder = start(open_source=lambda settings: Playback(signals))
+
+    wait_until(lambda: recorder.live.position > (HISTORY_SECONDS + 4) * 100)
+
+    listed = recorder.status().last_ignored
+    assert [ignored.reason for ignored in listed] == ["no_wingbeat", "no_wingbeat"]
+    assert [ignored.frequency_hz for ignored in listed] == [None, None]
+    assert listed[0].at < listed[1].at
+
+
+def test_an_ignored_signal_keeps_the_limits_that_it_did_not_meet(start):
+    before = quiet(min_clarity=0.7, min_duration_ms=30, min_frequency=60, max_frequency=900)
+    recorder = start(before)
+    wait_until(lambda: is_listening(recorder))
+    recorder.simulator.knock()
+    wait_until(lambda: recorder.status().last_ignored)
+
+    recorder.apply(quiet())
+
+    (ignored,) = recorder.status().last_ignored
+    assert (ignored.min_clarity, ignored.min_duration_ms) == (0.7, 30)
+    assert (ignored.min_frequency, ignored.max_frequency) == (60, 900)
+
+
+def test_ignored_signals_of_another_source_are_no_longer_listed(start):
+    recorder = start()
+    wait_until(lambda: is_listening(recorder))
+    recorder.simulator.knock()
+    wait_until(lambda: recorder.status().last_ignored)
+
+    recorder.apply(quiet(sample_rate=48_000))
+    wait_until(lambda: recorder.status().sample_rate == 48_000)
+
+    assert (recorder.status().ignored, recorder.status().last_ignored) == (0, [])
 
 
 def test_live_feed_returns_only_what_is_new(start):

@@ -203,7 +203,7 @@ function Triggering({ settings, perSecond, example }: TriggeringProps) {
           <li>{fill(t.ignoredDuration, { duration: min_duration_ms })}</li>
         </ul>
         <p>
-          <Rich text={t.ignoredWhy} />
+          <Rich text={t.ignoredWhy} values={{ last: fixed.LAST_IGNORED }} />
         </p>
       </Part>
       <Part title={t.thresholdTitle}>
@@ -278,6 +278,9 @@ function Measuring({ settings, example, folder }: MeasuringProps) {
             fill(texts.common.strength, { frequency: hz(frequency), strength: percent(strength) })
           }
         />
+        <p>
+          <Rich text={t.changes} values={{ title: texts.closeup.overTime }} />
+        </p>
         <div className="pictures">
           <LineChart
             title={t.insectExample}

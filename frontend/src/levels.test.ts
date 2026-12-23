@@ -81,3 +81,11 @@ test("shows the level unless the raw signal was chosen before", () => {
   expect(toView(null)).toBe("level");
   expect(toView("nonsense")).toBe("level");
 });
+
+test("finds the highest level of a passage", () => {
+  const buffer = new LevelBuffer(10);
+  buffer.append(6, [0.9, 0.1, 0.3, 0.7, 0.2, 0.8]);
+
+  expect(buffer.highest(1, 5)).toBe(3);
+  expect(buffer.highest(4, 4)).toBe(4); // always a level, even if the passage is shorter than one
+});

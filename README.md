@@ -4,8 +4,10 @@ Detects insects by their wing beat. A light shines through a box onto a sensor; 
 flies through makes the light flicker, and the sensor's signal arrives through a sound card. Wing
 listens to it, measures how fast the wings beat, and saves every insect to a table.
 
-- **Live:** the signal as it comes in, with every detected insect pinned to it
-- **Detections:** all insects, day by day, with their sound; download for Excel or as CSV
+- **Live:** the signal as it comes in, with every detected insect pinned to it, and why other peaks
+  were ignored
+- **Detections:** all insects, day by day, with their sound and a picture of how their frequencies
+  change; download for Excel or as CSV
 - **Analysis:** how many insects pass and when, which wing beats occur, and how they relate to
   temperature and time of day
 - **How it works:** explains with pictures how Wing records, triggers and analyses, and why
@@ -85,7 +87,7 @@ The WAV files contain the untouched signal, without gain or filter.
 | "The input is completely silent" | Check the cable. On a Mac: System Settings → Privacy & Security → Microphone → allow Terminal, then restart Wing. |
 | "The signal stays above the threshold" | Press *Set threshold from background*. |
 | Many insects at exactly 100 Hz (120 Hz in America) | A lamp flickers into the box. Shield it, or raise the threshold. |
-| Insects are missed | Raise the gain or lower the threshold. If they are counted as "without a clear wing beat", lower *Clarity*. |
+| Insects are missed | Raise the gain or lower the threshold. If they are above the threshold but not saved, *Ignored signals* on the *Live* page says why and what helps. |
 | "More than one connected sound card is called …" | Unplug all but one of them. Wing never guesses, because it might pick the wrong one. |
 | "The disk is full" | Move old recordings to another computer. Wing pauses when less than 100 MB are free and continues by itself once there is space. |
 | "address already in use" | Wing is already running in another window. Otherwise use `uv run wing --port 8001`. |
@@ -294,6 +296,7 @@ These points depend on the real device and could not be tested beforehand:
 | --- | --- |
 | how insects are detected | `src/wing/detection/detector.py` (explained at the top) |
 | how the wing beat is measured | `src/wing/detection/frequency.py` |
+| the picture of the frequencies over time | `src/wing/detection/spectrogram.py` |
 | the simulated insects | `src/wing/audio/simulator.py` |
 | the automatic start on a Raspberry Pi | `raspberry-pi/wing.service` |
 | the files | `src/wing/storage.py` |

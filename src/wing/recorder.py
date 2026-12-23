@@ -16,8 +16,10 @@ from wing.audio.simulator import Simulator
 from wing.audio.soundcard import SoundCard
 from wing.audio.source import AudioError, AudioSource
 from wing.detection.detector import (
+    LAST_IGNORED,
     LEVELS_PER_SECOND,
     DetectorResult,
+    Ignored,
     Passage,
     WingbeatDetector,
 )
@@ -39,6 +41,28 @@ def open_source(settings: Settings) -> AudioSource:
 
 
 @dataclass(frozen=True)
+class IgnoredSignal:
+    """A signal above the threshold that is not saved, with everything needed to explain why."""
+
+    at: int
+    """Number of the level at which it began, as in `LiveUpdate`."""
+    time: datetime
+    reason: str
+    """"too_short", "no_wingbeat" or "irregular", see `detector.py`"""
+    duration_ms: float
+    amplitude: float
+    frequency_hz: float | None
+    """What was measured, if anything. Not very meaningful if the clarity is low."""
+    clarity: float | None
+
+    # The settings at that moment, which it did not meet. They may have changed since.
+    min_frequency: float
+    max_frequency: float
+    min_duration_ms: float
+    min_clarity: float
+
+
+@dataclass(frozen=True)
 class Status:
     state: Literal["starting", "listening", "error"]
     message: str | None
@@ -57,7 +81,9 @@ class Status:
     constantly_loud: bool
     """The level never drops below the threshold, so no insect can be told apart."""
     ignored: int
-    """Signals above the threshold without a clear wing beat, since listening started."""
+    """Signals above the threshold that were not saved, since listening started."""
+    last_ignored: list[IgnoredSignal]
+    """The last of them, the newest at the end."""
     detections_today: int
     temperature_c: float | None
     folder: str
@@ -147,6 +173,7 @@ class Recorder:
         self._error = error
         self._source_name: str | None = None
         self._detector: WingbeatDetector | None = None
+        self._last_ignored: deque[IgnoredSignal] = deque(maxlen=LAST_IGNORED)
         self._last_clipping = -np.inf
         self._last_sound = time.monotonic()
 
@@ -192,6 +219,7 @@ class Recorder:
             silent=state == "listening" and now - self._last_sound > WARNING_SECONDS,
             constantly_loud=detector.constantly_loud if detector else False,
             ignored=detector.ignored if detector else 0,
+            last_ignored=list(self._last_ignored),
             detections_today=len(self.store.find(today, today)),
             temperature_c=read_temperature(self.settings),
             folder=str(self.store.folder.resolve()),
@@ -227,6 +255,7 @@ class Recorder:
             self._reset()
             self.simulator = source if isinstance(source, Simulator) else None
             detector = WingbeatDetector(source.sample_rate, settings)
+            samples_per_level = source.sample_rate // LEVELS_PER_SECOND
             first_level = self.live.position
             received = 0
             log.info("Listening to %s at %d Hz", source.name, source.sample_rate)
@@ -243,15 +272,23 @@ class Recorder:
                     self.simulator.settings = self.settings
 
                 self._watch_input(samples)
+                ignored_before = detector.ignored
                 result = detector.process(samples)
+                if newly_ignored := detector.ignored - ignored_before:
+                    for ignored in list(detector.last_ignored)[-newly_ignored:]:
+                        level = first_level + ignored.start_sample // samples_per_level
+                        when = _time_of(ignored, received, received_at, source.sample_rate)
+                        self._last_ignored.append(
+                            _explained(ignored, level, when, detector.settings)
+                        )
                 detections = []
                 for passage in result.passages:
-                    age = timedelta(seconds=(received - passage.start_sample) / source.sample_rate)
+                    when = _time_of(passage, received, received_at, source.sample_rate)
                     detection = self._save(
-                        store, passage, received_at - age, source.sample_rate, detector.settings
+                        store, passage, when, source.sample_rate, detector.settings
                     )
-                    level = passage.start_sample // (source.sample_rate // LEVELS_PER_SECOND)
-                    detections.append((first_level + level, detection))
+                    level = first_level + passage.start_sample // samples_per_level
+                    detections.append((level, detection))
                 self.live.add(result, detections)
         finally:
             self.simulator = None
@@ -284,3 +321,26 @@ class Recorder:
         )
         log.info("Insect at %.0f Hz (%s)", detection.frequency_hz, detection.id)
         return detection
+
+
+def _time_of(
+    signal: Passage | Ignored, received: int, received_at: datetime, sample_rate: int
+) -> datetime:
+    """When the signal began, if the last of the `received` samples arrived at `received_at`."""
+    return received_at - timedelta(seconds=(received - signal.start_sample) / sample_rate)
+
+
+def _explained(ignored: Ignored, at: int, time: datetime, settings: Settings) -> IgnoredSignal:
+    return IgnoredSignal(
+        at=at,
+        time=time,
+        reason=ignored.reason,
+        duration_ms=ignored.duration_ms,
+        amplitude=ignored.amplitude,
+        frequency_hz=ignored.frequency,
+        clarity=ignored.clarity,
+        min_frequency=settings.min_frequency,
+        max_frequency=settings.max_frequency,
+        min_duration_ms=settings.min_duration_ms,
+        min_clarity=settings.min_clarity,
+    )

@@ -21,6 +21,19 @@ export interface DetectionDetail {
   closeup: { waveform: Point[]; spectrum: Point[] } | null;
 }
 
+/** How strong every frequency is at every moment. See `src/wing/detection/spectrogram.py`. */
+export interface Spectrogram {
+  seconds: number;
+  highest_hz: number;
+  fitting_hz: number;
+  full_hz: number;
+  columns: number;
+  rows: number;
+  column_seconds: number;
+  weakest_db: number;
+  strengths: string;
+}
+
 export interface DetectionPage {
   total: number;
   detections: Detection[];
@@ -55,6 +68,24 @@ export interface Settings {
   simulator_noise: number;
 }
 
+/** A peak that reached the threshold but was not saved as an insect. */
+export interface IgnoredSignal {
+  /** Number of the level at which it began. */
+  at: number;
+  time: string;
+  reason: "too_short" | "no_wingbeat" | "irregular";
+  duration_ms: number;
+  amplitude: number;
+  /** What was measured, if anything. */
+  frequency_hz: number | null;
+  clarity: number | null;
+  /** The settings at that moment. */
+  min_frequency: number;
+  max_frequency: number;
+  min_duration_ms: number;
+  min_clarity: number;
+}
+
 export interface Status {
   state: "starting" | "listening" | "error";
   message: string | null;
@@ -69,6 +100,8 @@ export interface Status {
   silent: boolean;
   constantly_loud: boolean;
   ignored: number;
+  /** The last of them, the newest at the end. Missing while an older program is still running. */
+  last_ignored?: IgnoredSignal[];
   detections_today: number;
   temperature_c: number | null;
   folder: string;

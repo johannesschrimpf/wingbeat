@@ -46,6 +46,13 @@ def noise(seconds, level=0.005, rate=RATE, seed=1):
     return np.random.default_rng(seed).normal(0, level, int(seconds * rate))
 
 
+def knock(amplitude=0.6):
+    """Someone bumps the box: a dull thump that dies away without a wing beat."""
+    seconds = 0.12
+    decay = np.exp(-np.linspace(0, 8, int(seconds * RATE)))
+    return noise(seconds, amplitude / 2, seed=3) * decay
+
+
 def slow_movement(dip, edge, depth, level=0.0015, seed=1, rate=RATE):
     """1.5 seconds in which something dark, like a hand, covers the light for `dip` seconds.
 

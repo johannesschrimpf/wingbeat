@@ -3,6 +3,7 @@ import pytest
 
 from signals import (
     RATE,
+    knock,
     noise,
     overloaded_movement,
     passage,
@@ -23,13 +24,6 @@ def with_passages(seconds, *passages, level=0.005):
         first = int(start * RATE)
         audio[first : first + len(samples)] += samples
     return audio
-
-
-def knock(amplitude=0.6):
-    """Someone bumps the box: a dull thump that dies away without a wing beat."""
-    seconds = 0.12
-    decay = np.exp(-np.linspace(0, 8, int(seconds * RATE)))
-    return noise(seconds, amplitude / 2, seed=3) * decay
 
 
 def run(detector, audio, block=2205):
@@ -136,6 +130,17 @@ def test_detects_a_steady_wingbeat_that_swells_and_fades_within_three_beats(star
     found, _ = run(WingbeatDetector(RATE, Settings(gain=5, threshold=0.04)), audio)
 
     assert [p.frequency for p in found] == [pytest.approx(65, rel=0.03)]
+
+
+@pytest.mark.parametrize(("frequency", "seconds"), [(66, 0.046), (70, 0.045), (100, 0.03)])
+def test_the_default_clarity_is_low_enough_for_three_wingbeats(frequency, seconds):
+    for start in np.arange(0, 1, 0.1):
+        insect = sweep(frequency, frequency, seconds, start=start)
+        audio = with_passages(1.5, (0.5, insect), level=0.0005)
+
+        found, _ = run(WingbeatDetector(RATE, Settings(gain=5, threshold=0.04)), audio)
+
+        assert [p.frequency for p in found] == [pytest.approx(frequency, rel=0.03)]
 
 
 @pytest.mark.parametrize("min_frequency", [50, 5, 2])
