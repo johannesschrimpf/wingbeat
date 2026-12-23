@@ -43,7 +43,12 @@ class Status:
     state: Literal["starting", "listening", "error"]
     message: str | None
     """What is wrong, if the state is "error"."""
+    message_code: str | None
+    """Short name of the message and the values in it, so that it can be translated."""
+    message_values: dict[str, str]
     source_name: str | None
+    sample_rate: int | None
+    """Samples per second. A card that refuses the chosen rate delivers its own instead."""
     background_level: float
     clipping: bool
     """The input is too loud for the sound card; its own gain must be turned down."""
@@ -138,7 +143,7 @@ class Recorder:
         self._reopen = threading.Event()
         self._reset()
 
-    def _reset(self, error: str | None = None) -> None:
+    def _reset(self, error: AudioError | None = None) -> None:
         self._error = error
         self._source_name: str | None = None
         self._detector: WingbeatDetector | None = None
@@ -172,13 +177,16 @@ class Recorder:
             self._reopen.set()
 
     def status(self) -> Status:
-        detector, now = self._detector, time.monotonic()
-        state = "error" if self._error else "listening" if detector else "starting"
+        error, detector, now = self._error, self._detector, time.monotonic()
+        state = "error" if error else "listening" if detector else "starting"
         today = datetime.now().date()
         return Status(
             state=state,
-            message=self._error,
+            message=str(error) if error else None,
+            message_code=error.code if error else None,
+            message_values=error.values if error else {},
             source_name=self._source_name,
+            sample_rate=detector.sample_rate if detector else None,
             background_level=detector.background_level if detector else 0,
             clipping=now - self._last_clipping < WARNING_SECONDS,
             silent=state == "listening" and now - self._last_sound > WARNING_SECONDS,
@@ -195,10 +203,11 @@ class Recorder:
             try:
                 self._listen()
             except AudioError as error:
-                self._reset(error=str(error))
+                self._reset(error)
             except Exception as error:
                 log.exception("Recording was interrupted")
-                self._reset(error=f"Recording was interrupted: {error}")
+                text = f"Recording was interrupted: {error}"
+                self._reset(AudioError(text, "interrupted", reason=str(error)))
             else:
                 self._reset()
                 continue

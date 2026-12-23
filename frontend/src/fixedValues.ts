@@ -13,6 +13,11 @@ export const FILTER_LOW_FACTOR = 0.8; // wingbeat_filter
 export const FILTER_HIGH_FACTOR = 1.25; // wingbeat_filter
 export const HIGHEST_FILTER_SHARE = 0.45; // wingbeat_filter, share of the sample rate
 
+// The same file: the second search, for slow wing beats
+export const SLOW_BELOW_HZ = 50; // SLOW_BELOW
+export const SLOW_PAUSE = 1.25; // SLOW_PAUSE
+export const SLOW_FEWEST_WINGBEATS = 3; // SLOW_FEWEST_WINGBEATS
+
 // src/wing/recorder.py
 export const CLIPPING_LEVEL = 0.99; // CLIPPING_LEVEL
 export const RETRY_SECONDS = 3; // Recorder, retry_seconds
@@ -20,9 +25,15 @@ export const RETRY_SECONDS = 3; // Recorder, retry_seconds
 // src/wing/analysis.py
 export const FEWEST_FOR_TREND = 10; // FEWEST_FOR_TREND
 export const MOST_DOTS = 2000; // MOST_POINTS
+export const MOST_DAYS_BY_HOUR = 3; // _time_unit
+export const MOST_DAYS_BY_DAY = 100; // _time_unit
+export const NARROWEST_STEP_HZ = 5; // HISTOGRAM_STEP_SIZES
+export const WIDEST_STEP_HZ = 200; // HISTOGRAM_STEP_SIZES
 
 /**
- * Not a constant in Python but the result of trying it out: with invented insects of 55 to 1000 Hz,
+ * Not constants in Python but the result of trying it out. With invented insects of 55 to 1000 Hz,
  * three wing beats were often enough and four always, as long as the shortest passage allows it.
+ * Below 10 Hz it took five: the sound card weakens them, so less of them is above the threshold.
  */
 export const WINGBEATS_NEEDED = 4;
+export const SLOW_WINGBEATS_NEEDED = 5;

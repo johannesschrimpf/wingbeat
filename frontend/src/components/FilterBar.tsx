@@ -1,13 +1,8 @@
 import type { ReactNode } from "react";
 import type { Filter, Period } from "../filter";
+import { texts } from "../language";
 
-const PERIODS: [Period, string][] = [
-  ["today", "Today"],
-  ["week", "Last 7 days"],
-  ["month", "Last 30 days"],
-  ["all", "Everything"],
-  ["custom", "Choose dates"],
-];
+const PERIODS: Period[] = ["today", "week", "month", "all", "custom"];
 
 interface Props {
   filter: Filter;
@@ -21,14 +16,14 @@ export function FilterBar({ filter, onChange, children }: Props) {
   return (
     <div className="filter-bar">
       <label>
-        Period
+        {texts.filter.period}
         <select
           value={filter.period}
           onChange={(event) => set({ period: event.target.value as Period })}
         >
-          {PERIODS.map(([period, label]) => (
+          {PERIODS.map((period) => (
             <option key={period} value={period}>
-              {label}
+              {texts.filter[period]}
             </option>
           ))}
         </select>
@@ -36,7 +31,7 @@ export function FilterBar({ filter, onChange, children }: Props) {
       {filter.period === "custom" && (
         <>
           <label>
-            From
+            {texts.filter.from}
             <input
               type="date"
               value={filter.firstDay}
@@ -44,7 +39,7 @@ export function FilterBar({ filter, onChange, children }: Props) {
             />
           </label>
           <label>
-            To
+            {texts.filter.to}
             <input
               type="date"
               value={filter.lastDay}
@@ -54,21 +49,23 @@ export function FilterBar({ filter, onChange, children }: Props) {
         </>
       )}
       <fieldset>
-        <legend>Wing beat (Hz)</legend>
+        <legend>{texts.filter.wingbeat}</legend>
         <input
-          type="number"
-          min={0}
-          placeholder="lowest"
-          aria-label="Lowest wing beat"
+          type="text"
+          inputMode="decimal"
+          className="number"
+          placeholder={texts.filter.lowest}
+          aria-label={texts.filter.lowestWingbeat}
           value={filter.minHz}
           onChange={(event) => set({ minHz: event.target.value })}
         />
-        <span className="muted">to</span>
+        <span className="muted">{texts.filter.between}</span>
         <input
-          type="number"
-          min={0}
-          placeholder="highest"
-          aria-label="Highest wing beat"
+          type="text"
+          inputMode="decimal"
+          className="number"
+          placeholder={texts.filter.highest}
+          aria-label={texts.filter.highestWingbeat}
           value={filter.maxHz}
           onChange={(event) => set({ maxHz: event.target.value })}
         />

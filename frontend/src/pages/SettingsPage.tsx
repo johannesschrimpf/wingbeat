@@ -1,23 +1,26 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { request, type Settings, useData } from "../api";
-import type { SettingsControl } from "../settings";
+import { request, type Settings, type Status, useData } from "../api";
+import { count, insects, parseNumber, plain } from "../format";
+import { fill, language, texts } from "../language";
+import { type Problem, explain, inputProblem } from "../problems";
+import { megabytesPerThousand, sampleRates, type SettingsControl } from "../settings";
 
 interface Props {
   control: SettingsControl;
-  /** Where the detections are stored. */
-  folder: string | undefined;
+  status: Status | null;
 }
 
-export function SettingsPage({ control, folder }: Props) {
+export function SettingsPage({ control, status }: Props) {
   const { settings, change } = control;
+  const t = texts.settings;
   if (!settings) return <main className="page" />;
 
   return (
     <main className="page settings">
-      <h1>Settings</h1>
-      <p className="muted">Changes are saved and used right away.</p>
+      <h1>{t.title}</h1>
+      <p className="muted">{t.saved}</p>
 
-      <Group title="Input">
+      <Group title={t.input}>
         <label className="choice">
           <input
             type="radio"
@@ -26,8 +29,8 @@ export function SettingsPage({ control, folder }: Props) {
             onChange={() => change({ source: "soundcard" })}
           />
           <span>
-            Sound card
-            <small>Listens to the sensor.</small>
+            {t.soundCard}
+            <small>{t.soundCardExplained}</small>
           </span>
         </label>
         <label className="choice">
@@ -38,55 +41,61 @@ export function SettingsPage({ control, folder }: Props) {
             onChange={() => change({ source: "simulator" })}
           />
           <span>
-            Simulator
-            <small>Invents insects, to try everything without a sensor.</small>
+            {t.simulator}
+            <small>{t.simulatorExplained}</small>
           </span>
         </label>
         {settings.source === "soundcard" && (
           <DeviceChoice device={settings.device} onChange={(device) => change({ device })} />
         )}
+        <SampleRateChoice
+          chosen={settings.sample_rate}
+          used={status?.sample_rate}
+          onChange={(sample_rate) => change({ sample_rate })}
+        />
+        {status?.state === "error" && (
+          <p className="problem" role="alert">
+            {inputProblem(status)}
+          </p>
+        )}
       </Group>
 
-      <Group
-        title="What counts as an insect"
-        note="Gain and threshold are on the live page, where you can see their effect."
-      >
+      <Group title={t.insect} note={t.insectExplained}>
         <NumberField
-          label="Lowest wing beat"
+          label={t.lowest}
           unit="Hz"
           name="min_frequency"
           control={control}
-          hint="Slower signals are filtered out."
+          hint={t.lowestExplained}
         />
         <NumberField
-          label="Highest wing beat"
+          label={t.highest}
           unit="Hz"
           name="max_frequency"
           control={control}
-          hint="Faster signals are filtered out."
+          hint={t.highestExplained}
         />
         <NumberField
-          label="Shortest passage"
+          label={t.shortest}
           unit="ms"
           name="min_duration_ms"
           control={control}
-          hint="Shorter signals are ignored as clicks."
+          hint={t.shortestExplained}
         />
         <NumberField
-          label="Clarity"
-          unit="0 to 1"
+          label={t.clarity}
+          unit={fill(texts.common.range, { from: 0, to: 1 })}
           name="min_clarity"
           control={control}
-          hint="How regular the wing beat must be. Raise it if knocks are detected as insects, lower it if insects are missed."
+          hint={t.clarityExplained}
         />
       </Group>
 
       <Group
-        title="Files"
+        title={t.files}
         note={
           <>
-            One table per day and all sounds are in this folder. You can copy or delete them at any
-            time. <code>{folder}</code>
+            {t.filesExplained} <code>{status?.folder}</code>
           </>
         }
       >
@@ -97,8 +106,10 @@ export function SettingsPage({ control, folder }: Props) {
             onChange={(event) => change({ save_recordings: event.target.checked })}
           />
           <span>
-            Keep the sound of every insect
-            <small>About 30 MB per 1000 insects.</small>
+            {t.keepSounds}
+            <small>
+              {fill(t.size, { megabytes: megabytesPerThousand(settings.sample_rate) })}
+            </small>
           </span>
         </label>
       </Group>
@@ -125,16 +136,54 @@ function DeviceChoice(props: { device: string | null; onChange: (device: string 
   const missing = props.device && devices && !devices.includes(props.device);
   return (
     <label className="field">
-      Which sound card
+      {texts.settings.whichCard}
       <select
         value={props.device ?? ""}
         onChange={(event) => props.onChange(event.target.value || null)}
       >
-        <option value="">Choose a sound card</option>
+        <option value="">{texts.settings.chooseCard}</option>
         {devices?.map((name) => <option key={name}>{name}</option>)}
-        {missing && <option value={props.device!}>{props.device} (not connected)</option>}
+        {missing && (
+          <option value={props.device!}>
+            {fill(texts.settings.cardMissing, { card: props.device! })}
+          </option>
+        )}
       </select>
-      {error && <span className="problem">{error}</span>}
+      {error && <span className="problem">{explain(error)}</span>}
+    </label>
+  );
+}
+
+interface SampleRateProps {
+  chosen: number;
+  /** What the input really delivers, if it is known. */
+  used: number | null | undefined;
+  onChange: (sampleRate: number) => void;
+}
+
+function SampleRateChoice({ chosen, used, onChange }: SampleRateProps) {
+  const t = texts.settings;
+  return (
+    <label className="field">
+      {t.sampleRate}
+      <span>
+        <select value={chosen} onChange={(event) => onChange(Number(event.target.value))}>
+          {sampleRates(chosen).map((rate) => (
+            <option key={rate} value={rate}>
+              {count(rate)}
+            </option>
+          ))}
+        </select>{" "}
+        {texts.common.perSecond}
+      </span>
+      <small>
+        {fill(t.sampleRateExplained, { usual: count(44_100), highest: count(1_200) })}
+      </small>
+      {used && used !== chosen && (
+        <span role="status">
+          {fill(t.otherSampleRate, { chosen: count(chosen), used: count(used) })}
+        </span>
+      )}
     </label>
   );
 }
@@ -147,16 +196,19 @@ interface NumberFieldProps {
   control: SettingsControl;
 }
 
-/** Saves when you leave the field or press Enter, not while you are still typing. */
+/**
+ * Saves when you leave the field or press Enter, not while you are still typing. A comma and a
+ * point both work, which the browser's own number field does not offer.
+ */
 function NumberField({ label, unit, hint, name, control }: NumberFieldProps) {
   const saved = control.settings![name];
-  const [text, setText] = useState(String(saved));
-  useEffect(() => setText(String(saved)), [saved]);
+  const [text, setText] = useState(plain(saved));
+  useEffect(() => setText(plain(saved)), [saved, language]);
 
   const save = () => {
-    const value = Number(text);
-    if (text.trim() === "" || Number.isNaN(value)) setText(String(saved));
-    else if (value !== saved) control.change({ [name]: value });
+    const value = parseNumber(text);
+    if (value === null || value === saved) setText(plain(saved));
+    else control.change({ [name]: value });
   };
 
   return (
@@ -164,8 +216,9 @@ function NumberField({ label, unit, hint, name, control }: NumberFieldProps) {
       {label}
       <span>
         <input
-          type="number"
-          step="any"
+          type="text"
+          inputMode="decimal"
+          className="number"
           value={text}
           onChange={(event) => setText(event.target.value)}
           onBlur={save}
@@ -179,35 +232,41 @@ function NumberField({ label, unit, hint, name, control }: NumberFieldProps) {
 }
 
 function SampleData() {
-  const [message, setMessage] = useState<string | null>(null);
+  const t = texts.settings;
+  const [added, setAdded] = useState<number | null>(null);
+  const [error, setError] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
 
   const add = async () => {
     setBusy(true);
+    setAdded(null);
+    setError(null);
     try {
-      const { added } = await request<{ added: number }>("POST", "simulator/sample-data", {
+      const result = await request<{ added: number }>("POST", "simulator/sample-data", {
         days: 14,
       });
-      setMessage(`Added ${added} insects.`);
+      setAdded(result.added);
     } catch (problem) {
-      setMessage((problem as Error).message);
+      setError(problem as Problem);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Group
-      title="Sample data"
-      note="Fills the simulator’s folder with two weeks of invented insects, to try the plots."
-    >
+    <Group title={t.sampleData} note={t.sampleDataExplained}>
       <div className="actions">
         <button type="button" disabled={busy} onClick={add}>
-          {busy ? "Adding…" : "Add sample data"}
+          {busy ? t.adding : t.addSampleData}
         </button>
-        {message && (
+        {added !== null && (
           <span role="status">
-            {message} <a href="#analysis">Open the analysis</a>
+            {fill(t.added, { insects: insects(added) })} <a href="#analysis">{t.openAnalysis}</a>
+          </span>
+        )}
+        {error && (
+          <span role="alert" className="problem">
+            {explain(error)}
           </span>
         )}
       </div>

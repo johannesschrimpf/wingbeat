@@ -23,3 +23,8 @@ test("dates left over from an earlier choice do not affect a fixed period", () =
   const filter = { ...everything, firstDay: "2020-01-01", lastDay: "2020-01-02" };
   expect(toQuery(filter, today)).toBe("");
 });
+
+test("limits of the wing beat may be typed with a comma", () => {
+  const filter = { ...everything, minHz: "200,5", maxHz: "fast" };
+  expect(toQuery(filter)).toBe("min_hz=200.5");
+});

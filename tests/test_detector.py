@@ -1,8 +1,18 @@
 import numpy as np
 import pytest
 
-from signals import RATE, noise, passage, slow_movement, tone
-from wing.detection.detector import WingbeatDetector
+from signals import (
+    RATE,
+    noise,
+    overloaded_movement,
+    passage,
+    slow_insect,
+    slow_movement,
+    sweep,
+    through_sound_card,
+    tone,
+)
+from wing.detection.detector import LAST_IGNORED, WingbeatDetector
 from wing.settings import Settings
 
 
@@ -119,6 +129,29 @@ def test_detects_very_short_passages(frequency, seconds):
     assert [p.frequency for p in found] == [pytest.approx(frequency, rel=0.03)]
 
 
+@pytest.mark.parametrize("start", [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9])
+def test_detects_a_steady_wingbeat_that_swells_and_fades_within_three_beats(start):
+    audio = with_passages(2, (0.503, sweep(65, 65, 0.05, start=start)), level=0.0005)
+
+    found, _ = run(WingbeatDetector(RATE, Settings(gain=5, threshold=0.04)), audio)
+
+    assert [p.frequency for p in found] == [pytest.approx(65, rel=0.03)]
+
+
+@pytest.mark.parametrize("min_frequency", [50, 5, 2])
+def test_irregular_waving_that_overloads_the_sound_card_is_hardly_ever_an_insect(min_frequency):
+    settings = Settings(gain=5, threshold=0.04, min_frequency=min_frequency)
+
+    saved = [
+        seed
+        for seed in range(20)
+        if run(WingbeatDetector(RATE, settings), overloaded_movement(seed))[0]
+    ]
+
+    # Below 50 Hz, a few waves can happen to be as regular as a slow wing beat.
+    assert len(saved) <= (0 if min_frequency == 50 else 2)
+
+
 def test_detects_an_insect_whose_body_shadow_is_stronger_than_its_wingbeat():
     shadow = 0.3 * np.hanning(int(0.05 * RATE))
     audio = with_passages(1.5, (0.5, passage(100, 0.05, amplitude=0.1) - shadow), level=0.004)
@@ -231,3 +264,221 @@ def test_new_frequency_range_applies_without_restarting():
     found, _ = run(detector, with_passages(2, (0.5, passage(100, 0.1, harmonics=(1.0,)))))
 
     assert found == []
+
+
+# Wing beats below 50 Hz are looked for separately, if the lower limit allows them.
+SLOW = Settings(gain=5, threshold=0.04, min_frequency=2)
+
+
+@pytest.mark.parametrize("shadow", [0, 0.1])
+@pytest.mark.parametrize(
+    ("frequency", "seconds"), [(3, 2), (5, 1), (10, 1), (20, 0.3), (30, 0.3), (45, 0.3), (45, 2)]
+)
+def test_measures_slow_wingbeats(frequency, seconds, shadow):
+    detector = WingbeatDetector(RATE, SLOW)
+
+    found, _ = run(detector, slow_insect(frequency, seconds, shadow=shadow))
+
+    assert [p.frequency for p in found] == [pytest.approx(frequency, rel=0.05)]
+    assert found[0].start_sample / RATE == pytest.approx(0.5, abs=0.4 * seconds)
+    assert detector.ignored == 0
+
+
+@pytest.mark.parametrize(
+    ("frequency", "harmonics"), [(30, (0.5, 1, 0.2)), (45, (0.5, 1, 0.2)), (45, (1,)), (48, (1,))]
+)
+def test_a_slow_wingbeat_is_not_taken_for_a_faster_one(frequency, harmonics):
+    audio = with_passages(3, (0.5, passage(frequency, 0.5, 0.1, harmonics)), level=0.0015)
+
+    found, _ = run(WingbeatDetector(RATE, SLOW), through_sound_card(audio))
+
+    assert [p.frequency for p in found] == [pytest.approx(frequency, rel=0.05)]
+
+
+@pytest.mark.parametrize(("frequency", "seconds"), [(3, 0.5), (5, 0.3), (10, 0.2)])
+def test_does_not_guess_from_fewer_than_three_wingbeats(frequency, seconds):
+    detector = WingbeatDetector(RATE, SLOW)
+
+    found, _ = run(detector, slow_insect(frequency, seconds, amplitude=0.2))
+
+    assert found == []
+    assert detector.ignored == 1
+
+
+@pytest.mark.parametrize("dip", [0.03, 0.1, 0.4])
+@pytest.mark.parametrize("edge", [0.002, 0.01, 0.05])
+@pytest.mark.parametrize("depth", [0.05, 0.2, 2])
+def test_a_slow_movement_is_not_a_slow_insect(dip, edge, depth):
+    movement = slow_movement(dip, edge, depth)
+
+    for audio in (movement, through_sound_card(movement)):
+        found, _ = run(WingbeatDetector(RATE, SLOW), np.append(audio, noise(1, 0.0015)))
+
+        assert found == []
+
+
+def test_movements_at_irregular_intervals_are_not_a_slow_insect():
+    pieces = [
+        slow_movement(dip, 0.01, 0.5)[: int(seconds * RATE)]
+        for dip, seconds in [(0.1, 0.75), (0.25, 1.1), (0.08, 0.7), (0.15, 1.5)]
+    ]
+
+    found, _ = run(WingbeatDetector(RATE, SLOW), np.concatenate(pieces))
+
+    assert found == []
+
+
+@pytest.mark.parametrize("shadow", [0, 0.1, 0.3])
+@pytest.mark.parametrize(
+    ("frequency", "seconds"),
+    [(60, 0.3), (60, 1), (100, 0.06), (100, 1), (200, 0.06), (200, 0.3), (450, 0.06), (450, 1)],
+)
+def test_a_low_limit_changes_nothing_for_faster_insects(frequency, seconds, shadow):
+    body = shadow * np.hanning(int(seconds * RATE))
+    insect = passage(frequency, seconds, amplitude=0.06) - body
+    audio = with_passages(4, (0.5, insect), (0.7 + seconds, insect), level=0.0015)
+
+    only_fast, _ = run(WingbeatDetector(RATE, Settings(gain=5, threshold=0.04)), audio)
+    with_slow, _ = run(WingbeatDetector(RATE, SLOW), audio)
+
+    def summary(found):
+        return [(p.start_sample, p.duration_ms, p.frequency, p.clarity, p.amplitude) for p in found]
+
+    assert len(only_fast) == 2
+    assert summary(with_slow) == summary(only_fast)
+
+
+@pytest.mark.parametrize(
+    ("frequency", "seconds", "every"), [(100, 0.04, 0.12), (100, 0.04, 0.2), (200, 0.04, 0.2)]
+)
+def test_fast_insects_in_a_regular_row_are_not_one_slow_insect(frequency, seconds, every):
+    insect = passage(frequency, seconds, amplitude=0.06) - 0.1 * np.hanning(int(seconds * RATE))
+    audio = with_passages(3, *[(0.5 + i * every, insect) for i in range(4)], level=0.0015)
+
+    only_fast, _ = run(WingbeatDetector(RATE, Settings(gain=5, threshold=0.04)), audio)
+    with_slow, _ = run(WingbeatDetector(RATE, SLOW), audio)
+
+    assert len(only_fast) > 0
+    assert [p.frequency for p in with_slow] == [p.frequency for p in only_fast]
+
+
+def test_with_a_low_limit_an_insect_that_stays_in_the_beam_is_still_one_detection():
+    audio = with_passages(12, (1.0, tone(230, 10, amplitude=0.5)))
+
+    found, _ = run(WingbeatDetector(RATE, SLOW), audio)
+
+    assert [p.frequency for p in found] == [pytest.approx(230, rel=0.01)]
+
+
+def test_with_a_low_limit_a_knock_is_still_ignored_and_counted_once():
+    detector = WingbeatDetector(RATE, SLOW)
+
+    found, _ = run(detector, with_passages(3, (1.5, knock()), level=0.0015))
+
+    assert found == []
+    assert detector.ignored == 1
+
+
+def test_everything_that_is_found_was_above_the_threshold_in_the_live_view():
+    found, levels = run(WingbeatDetector(RATE, SLOW), slow_insect(5, 1))
+
+    assert max(levels) == pytest.approx(found[0].amplitude)
+    assert found[0].amplitude > SLOW.threshold
+
+
+def test_the_range_can_contain_slow_wingbeats_only():
+    detector = WingbeatDetector(RATE, Settings(min_frequency=5, max_frequency=40))
+    audio = with_passages(4, (0.5, passage(20, 0.5)), (2.5, passage(230, 0.5)))
+
+    found, _ = run(detector, audio)
+
+    assert [p.frequency for p in found] == [pytest.approx(20, rel=0.05)]
+
+
+# Why a signal was ignored
+
+
+def why_ignored(audio, **settings):
+    """The only ignored signal in the audio."""
+    detector = WingbeatDetector(RATE, Settings(gain=5, threshold=0.04, **settings))
+    found, _ = run(detector, audio)
+    assert found == []
+    assert detector.ignored == 1
+    (ignored,) = detector.last_ignored
+    return ignored
+
+
+def test_a_knock_is_ignored_because_it_is_irregular():
+    ignored = why_ignored(with_passages(3, (1.5, knock(0.1)), level=0.0005))
+
+    assert ignored.reason == "irregular"
+    assert 50 <= ignored.frequency <= 1200
+    assert ignored.clarity < 0.6
+    assert ignored.start_sample / RATE == pytest.approx(1.5, abs=0.02)
+    assert ignored.duration_ms == pytest.approx(60, abs=40)
+    assert ignored.amplitude > 0.04
+
+
+def test_a_click_is_ignored_because_it_is_too_short():
+    click = passage(400, 0.02, amplitude=0.1)
+
+    ignored = why_ignored(with_passages(3, (1.5, click), level=0.0005), min_duration_ms=40)
+
+    assert ignored.reason == "too_short"
+    assert ignored.duration_ms < 40
+
+
+@pytest.mark.parametrize(
+    "signal",
+    [
+        sweep(48, 20, 0.15),  # a motor that slows down
+        sweep(64, 10, 0.3),
+        slow_movement(0.05, 0.01, 0.8),  # a hand
+        overloaded_movement(1),
+        0.1 * np.hanning(RATE // 5) * tone(20, 0.2),  # a slow wing beat
+    ],
+)
+def test_a_signal_slower_than_the_range_is_ignored_because_it_has_no_wingbeat_there(signal):
+    audio = with_passages(6, (1.5, signal), level=0.0005)
+
+    ignored = why_ignored(audio)
+
+    assert ignored.reason == "no_wingbeat"
+    assert ignored.frequency is None  # whatever was measured would mean nothing
+    assert ignored.clarity is None
+
+
+@pytest.mark.parametrize(("frequency", "seconds"), [(3, 0.5), (5, 0.3), (5, 0.5), (10, 0.2)])
+def test_with_a_low_limit_too_few_slow_wingbeats_are_the_reason(frequency, seconds):
+    ignored = why_ignored(slow_insect(frequency, seconds, amplitude=0.2), min_frequency=2)
+
+    assert ignored.reason == "irregular"  # stands for too few wing beats as well
+    assert ignored.frequency is None or ignored.frequency < 50
+    assert ignored.duration_ms == pytest.approx(1000 * seconds, rel=0.25)
+
+
+def test_with_a_low_limit_a_knock_still_has_one_reason():
+    ignored = why_ignored(with_passages(3, (1.5, knock(0.1)), level=0.0005), min_frequency=2)
+
+    assert ignored.reason == "irregular"
+    assert ignored.frequency > 50
+
+
+def test_only_the_last_ignored_signals_are_kept_also_after_a_new_setting():
+    knocks = [(0.5 + i * 0.3, knock(0.1)) for i in range(LAST_IGNORED + 5)]
+    detector = WingbeatDetector(RATE, Settings(gain=5, threshold=0.04))
+    run(detector, with_passages(9, *knocks, level=0.0005))
+
+    detector.settings = Settings(gain=5, threshold=0.04, min_frequency=100)
+
+    assert detector.ignored == LAST_IGNORED + 5
+    assert len(detector.last_ignored) == LAST_IGNORED
+    assert detector.last_ignored[-1].start_sample / RATE == pytest.approx(7.7, abs=0.02)
+
+
+def test_an_insect_is_not_among_the_ignored_signals():
+    detector = WingbeatDetector(RATE, SLOW)
+    run(detector, with_passages(3, (1.5, passage(230, 0.1)), level=0.0015))
+
+    assert detector.ignored == 0
+    assert list(detector.last_ignored) == []

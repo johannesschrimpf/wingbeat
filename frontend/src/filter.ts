@@ -1,3 +1,5 @@
+import { parseNumber } from "./format";
+
 export type Period = "today" | "week" | "month" | "all" | "custom";
 
 /** What the filter row above the detections and the plots is set to. */
@@ -5,6 +7,7 @@ export interface Filter {
   period: Period;
   firstDay: string;
   lastDay: string;
+  /** As it was typed, perhaps with a comma. */
   minHz: string;
   maxHz: string;
 }
@@ -24,8 +27,9 @@ export function toQuery(filter: Filter, today = new Date()): string {
     if (filter.firstDay) query.set("first_day", filter.firstDay);
     if (filter.lastDay) query.set("last_day", filter.lastDay);
   }
-  if (filter.minHz) query.set("min_hz", filter.minHz);
-  if (filter.maxHz) query.set("max_hz", filter.maxHz);
+  const [lowest, highest] = [parseNumber(filter.minHz), parseNumber(filter.maxHz)];
+  if (lowest !== null) query.set("min_hz", String(lowest));
+  if (highest !== null) query.set("max_hz", String(highest));
   return query.toString();
 }
 

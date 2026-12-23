@@ -1,14 +1,16 @@
 import { type ReactNode, useState } from "react";
 import { type DetectionDetail, useData } from "../api";
 import { LineChart } from "../charts/LineChart";
-import { hz } from "../format";
+import { decimals, hz, percent } from "../format";
+import { fill, texts } from "../language";
+import { explain } from "../problems";
 
 /** The recording of one insect: its wing beats, their frequencies, and the sound itself. */
 export function Closeup({ id, actions }: { id: string; actions?: ReactNode }) {
   const { data, error, loading } = useData<DetectionDetail>(`detections/${id}`);
   const [playError, setPlayError] = useState(false);
 
-  if (error) return <p className="problem">{error}</p>;
+  if (error) return <p className="problem">{explain(error)}</p>;
   if (!data) return <div className="closeup" aria-busy />;
   const { detection, closeup } = data;
   const recording = `/api/detections/${detection.id}/recording`;
@@ -18,22 +20,27 @@ export function Closeup({ id, actions }: { id: string; actions?: ReactNode }) {
       {closeup ? (
         <div className="closeup-charts">
           <LineChart
-            title="Wing beats"
+            title={texts.closeup.wingbeats}
             points={closeup.waveform}
-            xLabel="Milliseconds"
-            tooltip={(ms) => `${ms.toFixed(1)} ms`}
+            xLabel={texts.common.milliseconds}
+            tooltip={(ms) => `${decimals(ms, 1)} ms`}
           />
           <LineChart
-            title="Frequencies"
+            title={texts.closeup.frequencies}
             points={closeup.spectrum}
             xLabel="Hz"
             filled
-            marker={{ x: detection.frequency_hz, label: hz(detection.frequency_hz) }}
-            tooltip={(frequency, strength) => `${hz(frequency)}, strength ${Math.round(strength * 100)} %`}
+            markers={[{ x: detection.frequency_hz, label: hz(detection.frequency_hz) }]}
+            tooltip={(frequency, strength) =>
+              fill(texts.common.strength, {
+                frequency: hz(frequency),
+                strength: percent(strength),
+              })
+            }
           />
         </div>
       ) : (
-        <p className="muted">No recording was kept of this insect.</p>
+        <p className="muted">{texts.closeup.noRecording}</p>
       )}
       <div className="actions">
         {closeup && (
@@ -45,16 +52,16 @@ export function Closeup({ id, actions }: { id: string; actions?: ReactNode }) {
                 new Audio(recording).play().catch(() => setPlayError(true));
               }}
             >
-              Play sound
+              {texts.closeup.play}
             </button>
             <a className="button" href={recording} download>
-              Download sound
+              {texts.closeup.download}
             </a>
           </>
         )}
         {actions}
       </div>
-      {playError && <p className="problem">The browser could not play this recording.</p>}
+      {playError && <p className="problem">{texts.closeup.cannotPlay}</p>}
     </div>
   );
 }

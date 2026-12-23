@@ -1,5 +1,6 @@
 /** Everything the web interface asks the Python program for. See `src/wing/app.py`. */
 import { useEffect, useRef, useState } from "react";
+import type { Problem } from "./problems";
 
 export interface Detection {
   id: string;
@@ -57,7 +58,12 @@ export interface Settings {
 export interface Status {
   state: "starting" | "listening" | "error";
   message: string | null;
+  /** Name and values of the translation of `message`. Missing while an older program runs. */
+  message_code?: string | null;
+  message_values?: Problem["values"];
   source_name: string | null;
+  /** What the input really delivers. Missing while an older program is still running. */
+  sample_rate?: number | null;
   background_level: number;
   clipping: boolean;
   silent: boolean;
@@ -78,6 +84,17 @@ export interface LiveMessage {
   status?: Status;
 }
 
+/** Something the program could not do. `explain` turns it into a text. */
+export class ProgramError extends Error implements Problem {
+  constructor(
+    message: string,
+    readonly code?: string | null,
+    readonly values?: Problem["values"],
+  ) {
+    super(message);
+  }
+}
+
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
@@ -87,11 +104,13 @@ export async function request<T>(method: string, path: string, body?: unknown): 
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new Error("The program cannot be reached. Is it still running?");
+    throw new ProgramError("The program cannot be reached.", "unreachable");
   }
   if (!response.ok) {
-    const { detail } = await response.json().catch(() => ({ detail: null }));
-    throw new Error(typeof detail === "string" ? detail : `The program reported error ${response.status}.`);
+    const { status } = response;
+    const { detail, code, values } = await response.json().catch(() => ({}));
+    if (typeof detail === "string") throw new ProgramError(detail, code, values);
+    throw new ProgramError(`The program reported error ${status}.`, "unexpected", { status });
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }
@@ -102,7 +121,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
  */
 export function useData<T>(path: string, version: unknown = null) {
   const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Problem | null>(null);
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
   const latest = useRef(0);
 
@@ -115,9 +134,9 @@ export function useData<T>(path: string, version: unknown = null) {
         setError(null);
         setLoadedPath(path);
       },
-      (problem: Error) => {
+      (problem: Problem) => {
         if (current !== latest.current) return;
-        setError(problem.message);
+        setError(problem);
         setLoadedPath(path);
       },
     );

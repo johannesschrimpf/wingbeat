@@ -127,6 +127,33 @@ def test_a_card_that_stops_delivering_is_an_error(monkeypatch):
         card.read()
 
 
+def test_every_problem_has_a_code_so_that_it_can_be_translated(pyaudio, monkeypatch):
+    monkeypatch.setattr(soundcard, "SECONDS_WITHOUT_AUDIO", 0.05)
+
+    def problem(action):
+        with pytest.raises(AudioError) as caught:
+            action()
+        return caught.value.code, caught.value.values
+
+    def refuse(self, **options):
+        raise OSError("Device busy")
+
+    card = soundcard.SoundCard("Built-in", 44100)
+    assert problem(card.read) == ("card_stopped", {"card": "Built-in"})
+    assert problem(lambda: soundcard.SoundCard(None, 44100)) == ("no_card_chosen", {})
+    assert problem(lambda: soundcard.SoundCard("Old", 44100)) == ("card_missing", {"card": "Old"})
+    monkeypatch.setattr(pyaudio, "open", refuse)
+    assert problem(lambda: soundcard.SoundCard("Built-in", 44100)) == (
+        "card_not_opened",
+        {"reason": "Device busy"},
+    )
+    pyaudio.supported = set()
+    assert problem(lambda: soundcard.SoundCard("Built-in", 44100)) == (
+        "card_unsuitable",
+        {"card": "Built-in"},
+    )
+
+
 def test_closing_releases_the_card(pyaudio):
     soundcard.SoundCard("Built-in", 44100).close()
 

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Point } from "../api";
+import { plain } from "../format";
 import { ChartFrame, MARGIN } from "./ChartFrame";
 import { linear, ticks } from "./scale";
 import { useWidth } from "./useWidth";
@@ -57,7 +58,7 @@ export function ScatterChart({ label, points, xLabel, xTicks, formatX, formatY, 
           label={label}
           xLabel={xLabel}
           xTicks={xAxis.map((value) => ({ at: x(value), label: formatX(value) }))}
-          yTicks={yAxis.map((value) => ({ at: y(value), label: String(value) }))}
+          yTicks={yAxis.map((value) => ({ at: y(value), label: plain(value) }))}
           tooltip={
             active && {
               x: x(active[0]),

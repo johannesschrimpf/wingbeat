@@ -8,7 +8,10 @@ listens to it, measures how fast the wings beat, and saves every insect to a tab
 - **Detections:** all insects, day by day, with their sound; download for Excel or as CSV
 - **Analysis:** how many insects pass and when, which wing beats occur, and how they relate to
   temperature and time of day
+- **How it works:** explains with pictures how Wing records, triggers and analyses, and why
 - **Simulator:** invents insects, so everything can be tried without the box
+
+The pages are in German and English; switch between them at the top right.
 
 ## Start it on a Mac
 
@@ -97,6 +100,7 @@ open the page as well; there is no password, so only do that in a network you tr
 | the numbers behind the plots | `src/wing/analysis.py` |
 | where the temperature comes from | `src/wing/temperature.py` |
 | the pages | `frontend/src/pages/` |
+| a sentence on the pages | `frontend/src/texts/de.ts` (German) and `en.ts` (English) |
 
 **Temperature:** only the simulator has one so far. To connect a real thermometer, read it in
 `src/wing/temperature.py`; files and plots then use it without further changes.
@@ -113,3 +117,6 @@ The finished pages are in `src/wing/web`. After a change, build them again:
 ```bash
 cd frontend && npm install && npm run build
 ```
+
+To correct a sentence, change it between the quotation marks in `de.ts` or `en.ts`; the file says at
+the top what to keep. Then build the pages again as above.

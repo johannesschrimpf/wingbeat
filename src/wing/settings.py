@@ -26,9 +26,10 @@ class Settings(BaseModel):
     """The signal is multiplied by this before it is compared with the threshold."""
     threshold: float = Field(0.05, ge=0.001, le=1)
     """An insect is suspected when the amplitude rises above this (1 = full scale)."""
-    min_frequency: float = Field(50, ge=20, le=5_000)
+    min_frequency: float = Field(50, ge=2, le=5_000)
     max_frequency: float = Field(1_200, ge=20, le=5_000)
-    """Wing beats per second to listen for. Everything outside this range is filtered out."""
+    """Wing beats per second to listen for. Everything outside this range is filtered out.
+    Below 50, Wing also looks for slow wing beats, which takes more time (see `detector.py`)."""
     min_duration_ms: float = Field(20, ge=0, le=1_000)
     """Shorter signals are ignored as clicks."""
     min_clarity: float = Field(0.6, ge=0, le=1)

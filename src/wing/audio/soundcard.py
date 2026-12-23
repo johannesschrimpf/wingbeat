@@ -46,7 +46,11 @@ class SoundCard:
                 )
             except OSError as error:
                 self._audio.terminate()
-                raise AudioError(f"The sound card could not be opened: {error}") from error
+                raise AudioError(
+                    f"The sound card could not be opened: {error}",
+                    "card_not_opened",
+                    reason=str(error),
+                ) from error
             except AudioError:
                 self._audio.terminate()
                 raise
@@ -62,7 +66,9 @@ class SoundCard:
             data = self._blocks.get(timeout=SECONDS_WITHOUT_AUDIO)
         except queue.Empty:
             raise AudioError(
-                f"No audio is arriving from “{self.name}”. Is it still plugged in?"
+                f"No audio is arriving from “{self.name}”. Is it still plugged in?",
+                "card_stopped",
+                card=self.name,
             ) from None
         left_channel = np.frombuffer(data, dtype="<i2")[:: self._channels]
         return left_channel / 32768
@@ -81,11 +87,11 @@ def _inputs(audio: pyaudio.PyAudio) -> list[dict]:
 def _find_device(audio: pyaudio.PyAudio, name: str | None) -> dict:
     if name is None:
         # Never fall back to the default input: that is usually the computer's own microphone.
-        raise AudioError("No sound card is chosen.")
+        raise AudioError("No sound card is chosen.", "no_card_chosen")
     for device in _inputs(audio):
         if device["name"] == name:
             return device
-    raise AudioError(f"The sound card “{name}” is not connected.")
+    raise AudioError(f"The sound card “{name}” is not connected.", "card_missing", card=name)
 
 
 def _choose_format(audio: pyaudio.PyAudio, device: dict, wanted_rate: int) -> tuple[int, int]:
@@ -102,4 +108,8 @@ def _choose_format(audio: pyaudio.PyAudio, device: dict, wanted_rate: int) -> tu
                 return rate, channels
             except ValueError:
                 continue
-    raise AudioError(f"“{device['name']}” cannot record in a format this program understands.")
+    raise AudioError(
+        f"“{device['name']}” cannot record in a format this program understands.",
+        "card_unsuitable",
+        card=device["name"],
+    )

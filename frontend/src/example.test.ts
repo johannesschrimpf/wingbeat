@@ -7,6 +7,7 @@ import {
   invented,
   levelsOf,
   loudestFrequency,
+  overloadedWave,
   spectrum,
   wingbeatFilter,
 } from "./example";
@@ -61,4 +62,11 @@ test("a wing beat is clear, a knock is not", () => {
 
   const knock = filtered("knock").slice(0.15 * RATE, 0.21 * RATE);
   expect(clarity(knock, loudestFrequency(spectrum(knock, highest)))).toBeCloseTo(0.18, 1);
+});
+
+test("a wave that is too strong is cut off at the limits of the sound card", () => {
+  const values = (strength: number) => overloadedWave(strength).map(([, value]) => value);
+  expect(Math.max(...values(0.8))).toBeCloseTo(0.8, 2);
+  expect(Math.max(...values(2))).toBe(1);
+  expect(Math.min(...values(2))).toBe(-1);
 });

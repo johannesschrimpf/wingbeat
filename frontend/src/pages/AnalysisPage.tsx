@@ -3,8 +3,23 @@ import { ChartCard } from "../charts/ChartFrame";
 import { ColumnChart } from "../charts/ColumnChart";
 import { ScatterChart } from "../charts/ScatterChart";
 import { FilterBar } from "../components/FilterBar";
+import { Rich } from "../components/Rich";
 import { type Filter, toQuery } from "../filter";
-import { clock, count, day, hour, hz, insects, shortDay } from "../format";
+import {
+  clock,
+  count,
+  day,
+  decimals,
+  hour,
+  hz,
+  insects,
+  parseNumber,
+  plain,
+  shortDay,
+  signed,
+} from "../format";
+import { fill, texts } from "../language";
+import { explain } from "../problems";
 import { SimulatedNote } from "./DetectionsPage";
 
 const HOURS = [0, 4, 8, 12, 16, 20, 24];
@@ -18,25 +33,21 @@ interface Props {
 
 export function AnalysisPage({ filter, setFilter, version, simulated }: Props) {
   const { data, error, loading } = useData<Analysis>(`analysis?${toQuery(filter)}`, version);
+  const isLimited = parseNumber(filter.minHz) !== null || parseNumber(filter.maxHz) !== null;
   return (
     <main className="page">
-      <h1>Analysis</h1>
+      <h1>{texts.analysis.title}</h1>
       {simulated && <SimulatedNote />}
       <FilterBar filter={filter} onChange={setFilter} />
-      {error && <p className="problem">{error}</p>}
+      {error && <p className="problem">{explain(error)}</p>}
       {data && (
         <div aria-busy={loading}>
           {data.total ? (
-            <Plots data={data} oneKind={Boolean(filter.minHz || filter.maxHz)} />
+            <Plots data={data} oneKind={isLimited} />
           ) : (
             <p>
-              No insects match. Choose a longer period or a wider range of wing beats.
-              {simulated && (
-                <>
-                  {" "}
-                  To try the plots, <a href="#settings">add sample data</a> in the settings.
-                </>
-              )}
+              {texts.detections.none}{" "}
+              {simulated && <Rich text={texts.analysis.trySampleData} />}
             </p>
           )}
         </div>
@@ -56,38 +67,39 @@ interface PlotsProps {
 
 function Plots({ data, oneKind }: PlotsProps) {
   const { over_time, by_hour, histogram, by_temperature, by_time_of_day } = data;
+  const t = texts.analysis;
   const byHour = data.time_unit === "hour";
+  const overTime = { hour: t.insectsPerHour, day: t.insectsPerDay, week: t.insectsPerWeek }[
+    data.time_unit
+  ];
   const periodName = (start: string) =>
     byHour
       ? `${shortDay(start)}, ${start.slice(11, 16)}`
       : data.time_unit === "week"
-        ? `Week from ${shortDay(start)}`
+        ? fill(t.weekFrom, { day: shortDay(start) })
         : day(start);
 
   return (
     <>
       <dl className="figures">
-        <Figure name="Insects" value={count(data.total)} />
+        <Figure name={t.insects} value={count(data.total)} />
         <Figure
-          name="Per day"
-          value={data.per_day >= 10 ? count(Math.round(data.per_day)) : data.per_day.toFixed(1)}
+          name={t.perDay}
+          value={data.per_day >= 10 ? count(Math.round(data.per_day)) : decimals(data.per_day, 1)}
         />
-        <Figure name="Median wing beat" value={hz(data.median_frequency!)} />
-        <Figure
-          name="Busiest hour"
-          value={`${hour(data.busiest_hour!)} to ${hour(data.busiest_hour! + 1)}`}
-        />
+        <Figure name={t.median} value={hz(data.median_frequency!)} />
+        <Figure name={t.busiestHour} value={hourRange(data.busiest_hour!)} />
       </dl>
       <div className="charts">
         <ChartCard
           wide
-          title={`Insects per ${data.time_unit}`}
-          headers={["From", "Insects"]}
-          rows={over_time.map(({ start, count }) => [periodName(start), count])}
+          title={overTime}
+          headers={[t.from, t.insects]}
+          rows={over_time.map((column) => [periodName(column.start), count(column.count)])}
         >
           <ColumnChart
-            label={`Insects per ${data.time_unit}`}
-            xLabel={byHour ? "Time" : "Date"}
+            label={overTime}
+            xLabel={byHour ? t.time : t.date}
             unit={insects}
             columns={over_time.map(({ start, count }) => ({
               value: count,
@@ -97,53 +109,53 @@ function Plots({ data, oneKind }: PlotsProps) {
           />
         </ChartCard>
         <ChartCard
-          title="When insects pass"
-          note="All days of the period added up"
-          headers={["Hour", "Insects"]}
-          rows={by_hour.map((count, i) => [`${hour(i)} to ${hour(i + 1)}`, count])}
+          title={t.whenTitle}
+          note={t.whenNote}
+          headers={[t.hour, t.insects]}
+          rows={by_hour.map((n, i) => [hourRange(i), count(n)])}
         >
           <ColumnChart
-            label="Insects by hour of the day"
-            xLabel="Time of day"
+            label={t.whenTitle}
+            xLabel={t.timeOfDay}
             unit={insects}
             ticksAtEdges
             columns={by_hour.map((value, i) => ({
               value,
               tick: hour(i),
-              name: `${hour(i)} to ${hour(i + 1)}`,
+              name: hourRange(i),
             }))}
           />
         </ChartCard>
         <ChartCard
-          title="Which wing beats occur"
-          note="Separate humps are often different kinds of insects"
-          headers={["Wing beat", "Insects"]}
-          rows={histogram.map(({ from_hz, to_hz, count }) => [`${from_hz} to ${to_hz} Hz`, count])}
+          title={t.whichTitle}
+          note={t.whichNote}
+          headers={[t.wingbeat, t.insects]}
+          rows={histogram.map((column) => [wingbeatRange(column), count(column.count)])}
         >
           <ColumnChart
-            label="Insects by wing beat"
-            xLabel="Wing beat (Hz)"
+            label={t.whichTitle}
+            xLabel={t.wingbeatHz}
             unit={insects}
             ticksAtEdges
-            columns={histogram.map(({ from_hz, to_hz, count }) => ({
-              value: count,
-              tick: String(from_hz),
-              name: `${from_hz} to ${to_hz} Hz`,
+            columns={histogram.map((column) => ({
+              value: column.count,
+              tick: plain(column.from_hz),
+              name: wingbeatRange(column),
             }))}
           />
         </ChartCard>
         <ChartCard
-          title="Wing beat and temperature"
+          title={t.temperatureTitle}
           note={<TrendNote data={data} oneKind={oneKind} />}
-          headers={["Temperature (°C)", "Wing beat (Hz)"]}
-          rows={by_temperature}
+          headers={[t.temperature, t.wingbeatHz]}
+          rows={by_temperature.map((point) => point.map(plain))}
         >
           {by_temperature.length > 0 && (
             <ScatterChart
-              label="Wing beat by temperature"
+              label={t.temperatureTitle}
               points={by_temperature}
-              xLabel="Temperature (°C)"
-              formatX={(value) => `${value}°`}
+              xLabel={t.temperature}
+              formatX={(value) => `${plain(value)}°`}
               formatY={hz}
               trend={
                 oneKind &&
@@ -156,15 +168,15 @@ function Plots({ data, oneKind }: PlotsProps) {
           )}
         </ChartCard>
         <ChartCard
-          title="Wing beat and time of day"
-          note="Shows which wing beats fly when"
-          headers={["Time", "Wing beat (Hz)"]}
-          rows={by_time_of_day.map(([at, frequency]) => [clock(at), frequency])}
+          title={t.timeOfDayTitle}
+          note={t.timeOfDayNote}
+          headers={[t.time, t.wingbeatHz]}
+          rows={by_time_of_day.map(([at, frequency]) => [clock(at), plain(frequency)])}
         >
           <ScatterChart
-            label="Wing beat by time of day"
+            label={t.timeOfDayTitle}
             points={by_time_of_day}
-            xLabel="Time of day"
+            xLabel={t.timeOfDay}
             xTicks={HOURS}
             formatX={clock}
             formatY={hz}
@@ -176,15 +188,21 @@ function Plots({ data, oneKind }: PlotsProps) {
 }
 
 function TrendNote({ data, oneKind }: PlotsProps) {
-  if (!data.by_temperature.length) return "No temperatures were recorded in this period";
-  if (!oneKind) return "To see a trend, limit the wing beat above to one kind of insect";
+  if (!data.by_temperature.length) return texts.analysis.noTemperatures;
+  if (!oneKind) return texts.analysis.limitForTrend;
   const trend = data.temperature_trend;
-  if (!trend) return "Too few different temperatures for a trend";
-  return `Trend: ${signed(trend.hz_per_degree, 1)} Hz per degree, correlation ${signed(trend.correlation, 2)}`;
+  if (!trend) return texts.analysis.noTrend;
+  return fill(texts.analysis.trend, {
+    slope: signed(trend.hz_per_degree, 1),
+    correlation: signed(trend.correlation, 2),
+  });
 }
 
-const signed = (value: number, digits: number) =>
-  (value < 0 ? "−" : "+") + Math.abs(value).toFixed(digits);
+const hourRange = (from: number) =>
+  fill(texts.analysis.hours, { from: hour(from), to: hour(from + 1) });
+
+const wingbeatRange = ({ from_hz, to_hz }: Analysis["histogram"][number]) =>
+  fill(texts.common.hzRange, { from: from_hz, to: to_hz });
 
 function Figure({ name, value }: { name: string; value: string }) {
   return (

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from signals import RATE, noise, passage, tone
+from signals import RATE, noise, passage, sweep, tone
 from wing.detection.frequency import _refine_peak, measure_wingbeat, spectrum
 
 
@@ -18,6 +18,24 @@ def test_clear_wingbeat_has_high_clarity():
     signal = passage(230, 0.1) + noise(0.1)
 
     assert measure_wingbeat(signal, RATE, 50, 1200).clarity > 0.9
+
+
+def test_clarity_of_a_short_passage_does_not_depend_on_where_in_the_beat_it_starts():
+    starts = np.arange(0, 1, 0.1)
+
+    wingbeats = [measure_wingbeat(sweep(64, 64, 0.05, start=s), RATE, 50, 1200) for s in starts]
+
+    clarities = [wingbeat.clarity for wingbeat in wingbeats]
+    assert min(clarities) > 0.59  # low, because it swells and fades within three beats
+    assert max(clarities) - min(clarities) < 0.02
+
+
+@pytest.mark.parametrize("frequency", [60, 150, 400])
+def test_a_box_that_rings_and_fades_very_fast_has_low_clarity(frequency):
+    beats = np.arange(int(0.1 * RATE)) * frequency / RATE
+    ringing = np.sin(2 * np.pi * beats) * 0.25**beats  # a quarter is left after every beat
+
+    assert measure_wingbeat(ringing, RATE, 50, 1200).clarity < 0.6
 
 
 def test_reports_the_wingbeat_when_its_overtone_is_louder():

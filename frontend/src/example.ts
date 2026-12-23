@@ -19,7 +19,7 @@ export const EXAMPLE = { wingbeat: 90, gain: 1, threshold: 0.05, lowest: 50, hig
 export function invented(kind: "insect" | "knock"): number[] {
   const noise = randomNumbers();
   const disturbance = randomNumbers();
-  return Array.from({ length: SECONDS * RATE }, (_, i) => {
+  return Array.from({ length: SECONDS * RATE + 1 }, (_, i) => {
     const since = i / RATE - ARRIVES;
     const signal = kind === "insect" ? insect(since) : knock(since) * disturbance();
     return signal + 0.008 * noise();
@@ -35,6 +35,13 @@ function insect(since: number): number {
 }
 
 const knock = (since: number) => (since < 0 ? 0 : 0.9 * Math.exp(-since / 0.015));
+
+/** Four waves in 20 milliseconds, cut off where the sound card cannot measure any further. */
+export const overloadedWave = (strength: number): Point[] =>
+  Array.from({ length: 401 }, (_, i) => {
+    const value = strength * Math.sin((2 * Math.PI * i) / 100);
+    return [i / 20, Math.max(-1, Math.min(1, value))];
+  });
 
 /** Always the same numbers between -1 and 1, so the pictures never change. */
 function randomNumbers(): () => number {
@@ -71,7 +78,7 @@ function pass(kind: "high" | "low", samples: number[], frequency: number): numbe
 /** The highest swing in each 1/100 second. */
 export function levelsOf(samples: number[]): number[] {
   const length = RATE / LEVELS_PER_SECOND;
-  return Array.from({ length: samples.length / length }, (_, i) =>
+  return Array.from({ length: Math.floor(samples.length / length) }, (_, i) =>
     Math.max(...samples.slice(i * length, (i + 1) * length).map(Math.abs)),
   );
 }

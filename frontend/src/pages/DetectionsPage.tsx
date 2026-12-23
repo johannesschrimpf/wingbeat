@@ -4,7 +4,9 @@ import { ticks } from "../charts/scale";
 import { Closeup } from "../components/Closeup";
 import { FilterBar } from "../components/FilterBar";
 import { type Filter, toQuery } from "../filter";
-import { amount, day, degrees, hz, insects, time } from "../format";
+import { amount, count, day, degrees, hz, insects, time } from "../format";
+import { fill, texts } from "../language";
+import { type Problem, explain } from "../problems";
 
 const PAGE_SIZE = 100;
 const LARGEST_PAGE = 1000;
@@ -37,28 +39,28 @@ export function DetectionsPage(props: Props) {
 
   return (
     <main className="page">
-      <h1>Detections</h1>
+      <h1>{texts.detections.title}</h1>
       {simulated && <SimulatedNote />}
       <FilterBar filter={filter} onChange={setFilter}>
         <div className="actions">
           <a className="button" href={`/api/export.xlsx?${query}`} download>
-            Download for Excel
+            {texts.detections.downloadExcel}
           </a>
           <a className="button" href={`/api/export.csv?${query}`} download>
-            Download CSV
+            {texts.detections.downloadCsv}
           </a>
         </div>
       </FilterBar>
-      {error && <p className="problem">{error}</p>}
+      {error && <p className="problem">{explain(error)}</p>}
       {data && (
         <div aria-busy={loading}>
           <p>
             {data.total
-              ? `${insects(data.total)}, newest first`
-              : "No insects match. Choose a longer period or a wider range of wing beats."}{" "}
+              ? fill(texts.detections.newestFirst, { insects: insects(data.total) })
+              : texts.detections.none}{" "}
             {waiting > 0 && (
               <button type="button" className="quiet" onClick={() => setShownCount(detectionCount)}>
-                Show {waiting} new
+                {fill(texts.detections.showNew, { n: count(waiting) })}
               </button>
             )}
           </p>
@@ -66,17 +68,17 @@ export function DetectionsPage(props: Props) {
             <table className="detections">
               <thead>
                 <tr>
-                  <th>Time</th>
-                  <th>Wing beat</th>
+                  <th>{texts.detections.time}</th>
+                  <th>{texts.detections.wingbeat}</th>
                   <th className="frequency-line" aria-hidden>
                     <div>
                       <span>0</span>
                       <span>{hz(highest)}</span>
                     </div>
                   </th>
-                  <th>Temperature</th>
-                  <th>Duration</th>
-                  <th>Amplitude</th>
+                  <th>{texts.detections.temperature}</th>
+                  <th>{texts.detections.duration}</th>
+                  <th>{texts.detections.amplitude}</th>
                 </tr>
               </thead>
               <tbody>
@@ -105,11 +107,11 @@ export function DetectionsPage(props: Props) {
           {data.total > data.detections.length &&
             (limit < LARGEST_PAGE ? (
               <button type="button" onClick={() => setLimit(limit + PAGE_SIZE)}>
-                Show more
+                {texts.detections.showMore}
               </button>
             ) : (
               <p className="muted">
-                Only the newest {LARGEST_PAGE} are shown. Choose a shorter period to see others.
+                {fill(texts.detections.onlyNewest, { n: count(LARGEST_PAGE) })}
               </p>
             ))}
         </div>
@@ -174,41 +176,35 @@ function Row({ detection, highest, open, onToggle, onDeleted }: RowProps) {
 
 function DeleteButton({ detection, onDeleted }: { detection: Detection; onDeleted: () => void }) {
   const [asking, setAsking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Problem | null>(null);
 
-  if (error) return <span className="problem">{error}</span>;
+  if (error) return <span className="problem">{explain(error)}</span>;
   if (!asking) {
     return (
       <button type="button" onClick={() => setAsking(true)}>
-        Delete
+        {texts.detections.delete}
       </button>
     );
   }
   return (
     <>
-      <span>Delete this detection and its recording for good?</span>
+      <span>{texts.detections.reallyDelete}</span>
       <button
         type="button"
         className="danger"
         onClick={() =>
-          request("DELETE", `detections/${detection.id}`).then(onDeleted, (problem: Error) =>
-            setError(problem.message),
-          )
+          request("DELETE", `detections/${detection.id}`).then(onDeleted, setError)
         }
       >
-        Delete
+        {texts.detections.delete}
       </button>
       <button type="button" onClick={() => setAsking(false)}>
-        Keep
+        {texts.detections.keep}
       </button>
     </>
   );
 }
 
 export function SimulatedNote() {
-  return (
-    <p className="muted">
-      These insects come from the simulator. They are kept apart from real detections.
-    </p>
-  );
+  return <p className="muted">{texts.detections.simulated}</p>;
 }

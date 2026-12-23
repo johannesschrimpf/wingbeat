@@ -13,14 +13,14 @@ from fastapi import (
     Body,
     Depends,
     FastAPI,
-    HTTPException,
     Query,
+    Request,
     Response,
     WebSocket,
     WebSocketDisconnect,
 )
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
@@ -67,6 +67,20 @@ class DetectionDetail:
 FilterFromUrl = Annotated[Filter, Depends()]
 
 
+class Problem(Exception):
+    """Something the user asked for is not possible.
+
+    The web interface translates the message by its `code` and fills in the `values`. Its texts are
+    in `frontend/src/texts`, under `problems`.
+    """
+
+    def __init__(self, status: int, code: str, message: str, **values: Any):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.values = values
+
+
 def create_app(recorder: Recorder) -> FastAPI:
     @asynccontextmanager
     async def run_recorder(_app: FastAPI) -> AsyncIterator[None]:
@@ -76,18 +90,24 @@ def create_app(recorder: Recorder) -> FastAPI:
 
     app = FastAPI(title="Wing", lifespan=run_recorder)
 
+    @app.exception_handler(Problem)
+    async def explain_problem(_request: Request, problem: Problem) -> JSONResponse:
+        content = {"detail": str(problem), "code": problem.code, "values": problem.values}
+        return JSONResponse(content, problem.status)
+
     def find(wanted: Filter) -> list[Detection]:
         return recorder.store.find(**asdict(wanted))
 
     def get_detection(detection_id: str) -> Detection:
         detection = recorder.store.get(detection_id)
         if detection is None:
-            raise HTTPException(404, "This detection does not exist any more.")
+            raise Problem(404, "detection_gone", "This detection does not exist any more.")
         return detection
 
     def get_simulator() -> Simulator:
         if recorder.simulator is None:
-            raise HTTPException(409, "The simulator is not running. Choose it in the settings.")
+            text = "The simulator is not running. Choose it in the settings."
+            raise Problem(409, "simulator_off", text)
         return recorder.simulator
 
     KnownDetection = Annotated[Detection, Depends(get_detection)]
@@ -148,7 +168,7 @@ def create_app(recorder: Recorder) -> FastAPI:
     def download_recording(detection: KnownDetection) -> FileResponse:
         path = recorder.store.recording_path(detection)
         if path is None:
-            raise HTTPException(404, "No recording was kept of this detection.")
+            raise Problem(404, "no_recording", "No recording was kept of this detection.")
         return FileResponse(path, media_type="audio/wav", filename=path.name)
 
     @app.delete("/api/detections/{detection_id}", status_code=204)
@@ -181,11 +201,12 @@ def create_app(recorder: Recorder) -> FastAPI:
         """Changes the given settings and leaves the others as they are."""
         unknown = change.keys() - Settings.model_fields.keys()
         if unknown:
-            raise HTTPException(422, f"Unknown setting: {', '.join(sorted(unknown))}")
+            names = ", ".join(sorted(unknown))
+            raise Problem(422, "unknown_setting", f"Unknown setting: {names}", setting=names)
         try:
             new = Settings.model_validate(recorder.settings.model_dump() | change)
         except ValidationError as error:
-            raise HTTPException(422, _explain(error)) from error
+            raise _explain(error) from error
         recorder.apply(new)
         return new
 
@@ -232,9 +253,19 @@ def _download(content: str | bytes, media_type: str, ending: str) -> Response:
     )
 
 
-def _explain(error: ValidationError) -> str:
+def _explain(error: ValidationError) -> Problem:
     """The first problem in one plain sentence."""
-    problem = error.errors()[0]
-    message = problem["msg"].removeprefix("Value error, ")
-    name = ".".join(str(part) for part in problem["loc"]).replace("_", " ")
-    return f"{name}: {message}" if name else message
+    first = error.errors()[0]
+    message = first["msg"].removeprefix("Value error, ")
+    if not first["loc"]:  # not a single setting, but how two of them fit together
+        return Problem(422, "lowest_above_highest", message)
+
+    setting = str(first["loc"][0])
+    text = f"{setting.replace('_', ' ')}: {message}"
+    match first:
+        case {"type": "greater_than_equal", "ctx": {"ge": limit}}:
+            return Problem(422, "too_small", text, setting=setting, limit=limit)
+        case {"type": "less_than_equal", "ctx": {"le": limit}}:
+            return Problem(422, "too_large", text, setting=setting, limit=limit)
+        case _:
+            return Problem(422, "invalid_setting", text, setting=setting)

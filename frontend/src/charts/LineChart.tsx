@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Point } from "../api";
+import { plain } from "../format";
 import { ChartFrame, MARGIN } from "./ChartFrame";
 import { linear, ticks } from "./scale";
 import { useWidth } from "./useWidth";
@@ -12,13 +13,21 @@ interface Props {
   points: Point[];
   xLabel: string;
   filled?: boolean;
-  /** A labelled vertical line, e.g. at the measured wing beat. */
-  marker?: { x: number; label: string };
+  /** Labelled vertical lines, e.g. at the measured wing beat. */
+  markers?: { x: number; label: string }[];
+  /** A labelled horizontal line that the curve is compared with. */
+  threshold?: { y: number; label: string };
+  /** A stretch of the horizontal axis with a tinted background. */
+  span?: [number, number];
+  /** Ends of the vertical axis, for charts that are compared. Otherwise it fits the curve. */
+  range?: [number, number];
+  note?: string;
   tooltip: (x: number, y: number) => string;
 }
 
 /** A plain curve. The vertical axis has no numbers, because only the shape matters here. */
-export function LineChart({ title, points, xLabel, filled, marker, tooltip }: Props) {
+export function LineChart(props: Props) {
+  const { title, points, xLabel, filled, markers = [], threshold, span, note, tooltip } = props;
   const { ref, width } = useWidth<HTMLDivElement>();
   const [active, setActive] = useState<number | null>(null);
 
@@ -26,13 +35,17 @@ export function LineChart({ title, points, xLabel, filled, marker, tooltip }: Pr
   const xAxis = ticks(0, points[points.length - 1][0], 5);
   const bottom = HEIGHT - MARGIN.bottom;
   const x = linear([0, points[points.length - 1][0]], [LEFT, width - MARGIN.right]);
-  const y = linear([Math.min(...ys), Math.max(...ys)], [bottom - 4, MARGIN.top + 8]);
+  const range = props.range ?? [Math.min(...ys), Math.max(...ys)];
+  const y = linear(range, [bottom - 4, MARGIN.top + 8]);
   const curve = points.map(([a, b]) => `${x(a).toFixed(1)},${y(b).toFixed(1)}`).join("L");
   const shown = active !== null && active < points.length ? points[active] : null;
 
   return (
     <figure ref={ref} style={{ minHeight: HEIGHT }}>
-      <figcaption>{title}</figcaption>
+      <figcaption>
+        {title}
+        {note && <small>{note}</small>}
+      </figcaption>
       {width > 0 && (
         <ChartFrame
           width={width}
@@ -43,7 +56,7 @@ export function LineChart({ title, points, xLabel, filled, marker, tooltip }: Pr
           yTicks={[]}
           xTicks={xAxis
             .filter((value) => value <= points[points.length - 1][0])
-            .map((value) => ({ at: x(value), label: String(value) }))}
+            .map((value) => ({ at: x(value), label: plain(value) }))}
           tooltip={shown && { x: x(shown[0]), y: y(shown[1]), value: tooltip(...shown) }}
           onPoint={(position) => {
             const at = position && (position.x - LEFT) / (width - LEFT - MARGIN.right);
@@ -55,18 +68,41 @@ export function LineChart({ title, points, xLabel, filled, marker, tooltip }: Pr
             setActive(Math.min(points.length - 1, Math.max(0, (active ?? 0) + direction)))
           }
         >
-          {marker && (
-            <g>
+          {span && (
+            <rect
+              className="span"
+              x={x(span[0])}
+              width={x(span[1]) - x(span[0])}
+              y={MARGIN.top}
+              height={bottom - MARGIN.top}
+            />
+          )}
+          {markers.map((marker) => (
+            <g key={marker.label}>
               <line className="marker" x1={x(marker.x)} x2={x(marker.x)} y1={MARGIN.top} y2={bottom} />
               <text className="marker-label" x={x(marker.x) + 7} y={MARGIN.top + 6}>
                 {marker.label}
               </text>
             </g>
-          )}
+          ))}
           {filled && (
             <path className="area" d={`M${x(points[0][0])},${bottom}L${curve}V${bottom}Z`} />
           )}
           <path className="curve" d={`M${curve}`} />
+          {threshold && (
+            <g>
+              <line
+                className="reference"
+                x1={LEFT}
+                x2={width - MARGIN.right}
+                y1={y(threshold.y)}
+                y2={y(threshold.y)}
+              />
+              <text className="tick" x={width - MARGIN.right} y={y(threshold.y) - 7} textAnchor="end">
+                {threshold.label}
+              </text>
+            </g>
+          )}
           {shown && (
             <>
               <line className="axis" x1={x(shown[0])} x2={x(shown[0])} y1={MARGIN.top} y2={bottom} />

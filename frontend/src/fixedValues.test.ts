@@ -27,10 +27,21 @@ test("the explanation states the values that the detector uses", () => {
   expect(fixed.HIGHEST_FILTER_SHARE).toBe(python(detector, "sample_rate \\* "));
 });
 
+test("the explanation of the second search states the values that it uses", () => {
+  expect(fixed.SLOW_BELOW_HZ).toBe(python(detector, "SLOW_BELOW = "));
+  expect(fixed.SLOW_PAUSE).toBe(python(detector, "SLOW_PAUSE = "));
+  expect(fixed.SLOW_FEWEST_WINGBEATS).toBe(python(detector, "SLOW_FEWEST_WINGBEATS = "));
+  expect(detector).toContain("max(SLICES_AFTER, round(SLOW_PAUSE * LEVELS_PER_SECOND / lowest))");
+});
+
 test("the explanation states the other values that the program uses", () => {
   expect(frequency).toContain("OVERTONES_TO_TRY = (1, 2, 3, 4)");
   expect(fixed.CLIPPING_LEVEL).toBe(python(recorder, "CLIPPING_LEVEL = "));
   expect(fixed.RETRY_SECONDS).toBe(python(recorder, "retry_seconds: float = "));
   expect(fixed.FEWEST_FOR_TREND).toBe(python(analysis, "FEWEST_FOR_TREND = "));
   expect(fixed.MOST_DOTS).toBe(python(analysis, "MOST_POINTS = "));
+  expect(fixed.MOST_DAYS_BY_HOUR).toBe(python(analysis, "if days <= "));
+  expect(fixed.MOST_DAYS_BY_DAY).toBe(python(analysis, '"day" if days <= '));
+  expect(fixed.NARROWEST_STEP_HZ).toBe(python(analysis, "HISTOGRAM_STEP_SIZES = \\("));
+  expect(fixed.WIDEST_STEP_HZ).toBe(python(analysis, "HISTOGRAM_STEP_SIZES = .*, "));
 });

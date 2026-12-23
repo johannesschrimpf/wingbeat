@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { linear } from "../charts/scale";
-import { amount, hz, time } from "../format";
+import { amount, hz, plain, time } from "../format";
+import { fill, texts } from "../language";
 import { type LevelBuffer, type Raw, rawRange, toView, type View } from "../levels";
 import { LEVELS_PER_SECOND, type Live, type Pin } from "../live";
 
@@ -15,16 +16,7 @@ const LEVEL_TICKS = [0.01, 0.1, 0.25, 0.5, 1];
 const LOWEST_THRESHOLD = 0.001;
 const STORED_VIEW = "wing.live-view";
 
-const VIEWS: Record<View, { title: string; explanation: string }> = {
-  level: {
-    title: "Level",
-    explanation: "The peak of each 1/100 second, after filter and gain. Not an RMS value.",
-  },
-  raw: {
-    title: "Raw signal",
-    explanation: "The signal as it arrives, before filter and gain. The scale adapts to it.",
-  },
-};
+const VIEWS: View[] = ["level", "raw"];
 
 // Square root scale: background noise and loud insects are both visible.
 const toY = (level: number) => BOTTOM - Math.sqrt(Math.min(level, 1)) * (BOTTOM - TOP);
@@ -88,7 +80,10 @@ export function LiveStrip({ live, threshold, onThreshold }: Props) {
         <canvas
           ref={canvas}
           role="img"
-          aria-label={`${VIEWS[view].title} of the last ${SHOWN_SECONDS} seconds`}
+          aria-label={fill(texts.live.lastSeconds, {
+            view: texts.live[view],
+            seconds: SHOWN_SECONDS,
+          })}
         />
         {/* The threshold is compared with the level, so it has no place on the raw signal. */}
         {view === "level" && (
@@ -97,7 +92,7 @@ export function LiveStrip({ live, threshold, onThreshold }: Props) {
             style={{ top: toY(threshold) }}
             role="slider"
             tabIndex={0}
-            aria-label="Threshold"
+            aria-label={texts.live.threshold}
             aria-valuemin={LOWEST_THRESHOLD}
             aria-valuemax={1}
             aria-valuenow={threshold}
@@ -114,13 +109,13 @@ export function LiveStrip({ live, threshold, onThreshold }: Props) {
               setThreshold(threshold * factor);
             }}
           >
-            Threshold {amount(threshold)}
+            {fill(texts.live.thresholdValue, { value: amount(threshold) })}
           </div>
         )}
       </div>
       <div className="page strip-view">
-        <div className="strip-choice" role="radiogroup" aria-label="Show the signal as">
-          {(Object.keys(VIEWS) as View[]).map((key) => (
+        <div className="strip-choice" role="radiogroup" aria-label={texts.live.showAs}>
+          {VIEWS.map((key) => (
             <label key={key} className="choice">
               <input
                 type="radio"
@@ -128,11 +123,11 @@ export function LiveStrip({ live, threshold, onThreshold }: Props) {
                 checked={view === key}
                 onChange={() => setView(key)}
               />
-              {VIEWS[key].title}
+              {texts.live[key]}
             </label>
           ))}
         </div>
-        <p className="muted">{VIEWS[view].explanation}</p>
+        <p className="muted">{view === "level" ? texts.live.levelExplained : texts.live.rawExplained}</p>
       </div>
     </>
   );
@@ -263,7 +258,7 @@ function drawRaw(strip: Strip, previousRange: number): number {
     // These pages are newer than the running program.
     context.fillStyle = colors.ink;
     context.textAlign = "center";
-    context.fillText("Restart Wing to see the raw signal.", width / 2, zero - 16);
+    context.fillText(texts.live.restartForRaw, width / 2, zero - 16);
     context.textAlign = "left";
   }
 
@@ -295,10 +290,11 @@ function drawScale({ context, width, colors }: Strip, ticks: number[], toY: (val
   }
   for (let seconds = 2; seconds < SHOWN_SECONDS; seconds += 2) {
     context.textAlign = "center";
-    context.fillText(`${seconds} s ago`, width - (seconds / SHOWN_SECONDS) * width, HEIGHT - 11);
+    const x = width - (seconds / SHOWN_SECONDS) * width;
+    context.fillText(fill(texts.live.secondsAgo, { seconds }), x, HEIGHT - 11);
   }
   context.textAlign = "right";
-  context.fillText("now", width - 12, HEIGHT - 11);
+  context.fillText(texts.live.now, width - 12, HEIGHT - 11);
   context.textAlign = "left";
 }
 
@@ -308,7 +304,7 @@ function drawTickLabels({ context, colors }: Strip, ticks: number[], toY: (value
   context.fillStyle = colors.muted;
   context.lineWidth = 5;
   for (const tick of ticks) {
-    const text = String(tick).replace("-", "−");
+    const text = plain(tick);
     const y = Math.round(toY(tick)) - 7.5;
     context.strokeText(text, 12, y);
     context.fillText(text, 12, y);

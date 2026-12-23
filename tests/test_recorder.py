@@ -186,21 +186,67 @@ def test_switches_to_another_source_while_running(start):
     wait_until(lambda: opened == ["simulator", "soundcard"])
 
 
+@pytest.mark.parametrize("sample_rate", [8_000, 48_000])
+def test_a_new_sample_rate_is_used_without_restarting(start, sample_rate):
+    recorder = start(quiet())
+    wait_until(lambda: is_listening(recorder))
+
+    recorder.apply(quiet(sample_rate=sample_rate))
+    wait_until(lambda: recorder.status().sample_rate == sample_rate)
+    recorder.simulator.send_insect(230)
+    detection = wait_until(recorder.store.find)[0]
+
+    samples, rate_of_file = recorder.store.load_recording(detection)
+    assert detection.frequency_hz == pytest.approx(230, rel=0.02)
+    assert rate_of_file == sample_rate
+    # The recording also contains up to 100 ms before and 80 ms after the insect.
+    assert 0 < len(samples) / rate_of_file - detection.duration_ms / 1000 <= 0.181
+
+
+def test_reports_the_sample_rate_that_the_card_really_uses(start):
+    source = ConstantSource()
+    source.sample_rate = 48_000
+    recorder = start(quiet(sample_rate=8_000), open_source=lambda settings: source)
+
+    wait_until(lambda: is_listening(recorder))
+
+    assert recorder.status().sample_rate == 48_000
+
+
+def test_choosing_another_sample_rate_helps_when_the_card_refuses_one(start):
+    def open_source(settings):
+        if settings.sample_rate == 8_000:
+            raise AudioError("The card refuses this.")
+        return ConstantSource()
+
+    recorder = start(quiet(sample_rate=8_000), open_source=open_source, retry_seconds=60)
+    wait_until(lambda: recorder.status().state == "error")
+    assert recorder.status().sample_rate is None
+
+    recorder.apply(quiet(sample_rate=44_100))
+
+    wait_until(lambda: is_listening(recorder))
+    assert recorder.status().message is None
+
+
 def test_explains_a_broken_input_and_recovers_when_it_works_again(start):
     broken = [True]
 
     def open_source(settings):
         if broken[0]:
-            raise AudioError("The card is not connected.")
+            raise AudioError("The card is not connected.", "card_missing", card="USB")
         return ConstantSource()
 
     recorder = start(open_source=open_source, retry_seconds=0.05)
     wait_until(lambda: recorder.status().state == "error")
-    assert recorder.status().message == "The card is not connected."
+    status = recorder.status()
+    assert status.message == "The card is not connected."
+    assert (status.message_code, status.message_values) == ("card_missing", {"card": "USB"})
 
     broken[0] = False
     wait_until(lambda: is_listening(recorder))
-    assert recorder.status().message is None
+    status = recorder.status()
+    assert (status.message, status.message_code, status.message_values) == (None, None, {})
 
 
 def test_keeps_running_when_something_unexpected_fails(start):
@@ -214,6 +260,8 @@ def test_keeps_running_when_something_unexpected_fails(start):
     recorder = start(open_source=open_source, retry_seconds=0.3)
 
     wait_until(lambda: "No space left" in (recorder.status().message or ""))
+    assert recorder.status().message_code == "interrupted"
+    assert recorder.status().message_values == {"reason": "No space left on device"}
     wait_until(lambda: is_listening(recorder))
 
 

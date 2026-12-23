@@ -60,6 +60,12 @@ def measure_wingbeat(
     return Wingbeat(chosen.frequency, min(chosen.clarity, clarity))
 
 
+def strongest_frequency(samples: np.ndarray, sample_rate: int) -> float:
+    """The frequency (Hz) with the most strength, whether it is a wing beat or not."""
+    frequencies, strengths = _fft(samples, sample_rate)
+    return float(frequencies[np.argmax(strengths)])
+
+
 def spectrum(
     samples: np.ndarray, sample_rate: int, max_frequency: float
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -116,9 +122,12 @@ def _clarity(samples: np.ndarray, sample_rate: int, frequency: float) -> float |
     period = sample_rate / frequency
     if len(samples) < 2 * period:
         return None
+    # The strength is averaged over one wing beat. Otherwise the clarity of a short passage would
+    # depend on whether it happens to begin and end with a strong or a weak moment of the beat.
+    energy = uniform_filter1d(samples**2, round(period))
     scores = []
     for lag in range(int(period * 0.98), int(np.ceil(period * 1.02)) + 1):
-        now, later = samples[:-lag], samples[lag:]
-        energy = np.dot(now, now) + np.dot(later, later)
-        scores.append(2 * np.dot(now, later) / energy if energy else 0.0)
+        match = 2 * np.dot(samples[:-lag], samples[lag:])
+        perfect_match = np.sum(energy[:-lag]) + np.sum(energy[lag:])
+        scores.append(match / perfect_match if perfect_match > 0 else 0.0)
     return float(np.clip(max(scores), 0, 1))

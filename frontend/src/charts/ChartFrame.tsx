@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { texts } from "../language";
 
 export const MARGIN = { top: 14, right: 14, bottom: 44, left: 46 };
 
@@ -108,7 +109,7 @@ export function ChartCard({ title, note, headers, rows, wide, children }: CardPr
       <header>
         <h2>{title}</h2>
         <button type="button" className="quiet" onClick={() => setAsTable(!asTable)}>
-          {asTable ? "Show chart" : "Show table"}
+          {asTable ? texts.analysis.showChart : texts.analysis.showTable}
         </button>
       </header>
       {note && <p className="muted">{note}</p>}

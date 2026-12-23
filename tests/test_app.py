@@ -110,7 +110,13 @@ def test_deletes_a_detection(client, recorder):
 
 
 def test_unknown_detection_is_not_found(client):
-    assert client.get("/api/detections/20260101-000000-000").status_code == 404
+    response = client.get("/api/detections/20260101-000000-000")
+    assert response.status_code == 404
+    assert response.json() == {
+        "detail": "This detection does not exist any more.",
+        "code": "detection_gone",
+        "values": {},
+    }
     assert client.get("/api/detections/20260101-000000-000/recording").status_code == 404
 
 
@@ -147,20 +153,28 @@ def test_changes_one_setting_and_keeps_the_others(client, recorder):
 
 
 @pytest.mark.parametrize(
-    ("change", "message"),
+    ("change", "message", "code", "values"),
     [
-        ({"min_frequency": 900, "max_frequency": 300}, "lowest wing beat must be below"),
-        ({"gain": 1000}, "gain"),
-        ({"nonsense": 1}, "nonsense"),
+        (
+            {"min_frequency": 900, "max_frequency": 300},
+            "lowest wing beat must be below",
+            "lowest_above_highest",
+            {},
+        ),
+        ({"gain": 1000}, "gain", "too_large", {"setting": "gain", "limit": 100}),
+        ({"gain": 0}, "gain", "too_small", {"setting": "gain", "limit": 0.1}),
+        ({"gain": "loud"}, "gain", "invalid_setting", {"setting": "gain"}),
+        ({"nonsense": 1}, "nonsense", "unknown_setting", {"setting": "nonsense"}),
     ],
 )
-def test_explains_settings_that_make_no_sense(client, recorder, change, message):
+def test_explains_settings_that_make_no_sense(client, recorder, change, message, code, values):
     before = recorder.settings
 
     response = client.patch("/api/settings", json=change)
 
     assert response.status_code == 422
     assert message in response.json()["detail"]
+    assert (response.json()["code"], response.json()["values"]) == (code, values)
     assert recorder.settings == before
 
 
@@ -219,7 +233,8 @@ def test_simulator_controls_are_refused_while_a_sound_card_is_used(tmp_path):
     recorder = Recorder(tmp_path, Settings(source="soundcard"), open_source=no_card)
     with TestClient(create_app(recorder)) as client:
         for path, body in (("insect", {"frequency": 230}), ("knock", {}), ("sample-data", {})):
-            assert client.post(f"/api/simulator/{path}", json=body).status_code == 409
+            response = client.post(f"/api/simulator/{path}", json=body)
+            assert (response.status_code, response.json()["code"]) == (409, "simulator_off")
         assert client.get("/api/detections").json()["total"] == 0
 
 

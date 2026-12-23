@@ -28,7 +28,13 @@ def test_lowest_frequency_must_be_below_the_highest():
         Settings(min_frequency=500, max_frequency=400)
 
 
-@pytest.mark.parametrize("change", [{"gain": 0}, {"threshold": 0}, {"min_clarity": 1.5}])
+def test_the_lowest_wingbeat_can_be_as_slow_as_wing_can_measure():
+    assert Settings(min_frequency=2).min_frequency == 2
+
+
+@pytest.mark.parametrize(
+    "change", [{"gain": 0}, {"threshold": 0}, {"min_clarity": 1.5}, {"min_frequency": 1}]
+)
 def test_rejects_impossible_values(change):
     with pytest.raises(ValidationError):
         Settings(**change)

@@ -3,13 +3,15 @@ import { Closeup } from "../components/Closeup";
 import { LiveStrip } from "../components/LiveStrip";
 import { SimulatorPanel } from "../components/SimulatorPanel";
 import { Slider } from "../components/Slider";
-import { amount, degrees, hz, insects, shortDay, time } from "../format";
+import { amount, count, degrees, hz, insects, shortDay, time } from "../format";
+import { fill, texts } from "../language";
 import type { Live } from "../live";
+import { inputProblem } from "../problems";
 import type { SettingsControl } from "../settings";
 
 const RECENT = 8;
 /** An insect should stand out clearly from the background, so the threshold is well above it. */
-const ABOVE_BACKGROUND = 4;
+export const ABOVE_BACKGROUND = 4;
 
 interface Props {
   live: Live;
@@ -33,7 +35,7 @@ export function LivePage({ live, control, version }: Props) {
 
   return (
     <main>
-      {status && <Problem status={status} onSetThreshold={setFromBackground} />}
+      {status && <Warning status={status} onSetThreshold={setFromBackground} />}
       <LiveStrip
         live={live}
         threshold={settings?.threshold ?? 0.05}
@@ -42,7 +44,7 @@ export function LivePage({ live, control, version }: Props) {
       {settings && (
         <div className="page controls live-controls">
           <Slider
-            label="Gain"
+            label={texts.live.gain}
             value={settings.gain}
             min={0.1}
             max={100}
@@ -51,7 +53,7 @@ export function LivePage({ live, control, version }: Props) {
             onChange={(gain) => change({ gain })}
           />
           <Slider
-            label="Threshold"
+            label={texts.live.threshold}
             value={settings.threshold}
             min={0.001}
             max={1}
@@ -60,15 +62,16 @@ export function LivePage({ live, control, version }: Props) {
             onChange={(threshold) => change({ threshold })}
           />
           <button type="button" onClick={setFromBackground}>
-            Set threshold from background
+            {texts.live.setThreshold}
           </button>
           {status && (
             <p className="muted">
-              {insects(status.detections_today)} today
-              {status.temperature_c !== null && <>, {degrees(status.temperature_c)} now</>}.
+              {fill(status.temperature_c === null ? texts.live.today : texts.live.todayAndNow, {
+                insects: insects(status.detections_today),
+                temperature: degrees(status.temperature_c),
+              })}
               <br />
-              {status.ignored > 0 &&
-                `${status.ignored} without a clear wing beat ignored since the start.`}
+              {status.ignored > 0 && fill(texts.live.ignored, { n: count(status.ignored) })}
             </p>
           )}
         </div>
@@ -80,7 +83,7 @@ export function LivePage({ live, control, version }: Props) {
       )}
       <div className="page live-columns">
         <section aria-labelledby="latest-title">
-          <h2 id="latest-title">Last insect</h2>
+          <h2 id="latest-title">{texts.live.lastInsect}</h2>
           {latest ? (
             <>
               <p className="reading">
@@ -92,14 +95,11 @@ export function LivePage({ live, control, version }: Props) {
               <Closeup id={latest.id} />
             </>
           ) : (
-            <p className="muted">
-              No insect yet. As soon as one passes the sensor, it is pinned to the curve above and
-              saved.
-            </p>
+            <p className="muted">{texts.live.noInsect}</p>
           )}
         </section>
         <section aria-labelledby="recent-title">
-          <h2 id="recent-title">Recently</h2>
+          <h2 id="recent-title">{texts.live.recently}</h2>
           <ol className="recent">
             {recent?.detections.map((detection) => (
               <li key={detection.id}>
@@ -109,43 +109,41 @@ export function LivePage({ live, control, version }: Props) {
               </li>
             ))}
           </ol>
-          <a href="#detections">All detections</a>
+          <a href="#detections">{texts.live.allDetections}</a>
         </section>
       </div>
     </main>
   );
 }
 
-function Problem({ status, onSetThreshold }: { status: Status; onSetThreshold: () => void }) {
+function Warning({ status, onSetThreshold }: { status: Status; onSetThreshold: () => void }) {
   if (status.state === "error") {
     return (
       <p className="banner" role="alert">
-        {status.message} Trying again every few seconds. <a href="#settings">Choose another input</a>
+        {inputProblem(status)} <a href="#settings">{texts.live.chooseInput}</a>
       </p>
     );
   }
   if (status.silent) {
     return (
       <p className="banner" role="alert">
-        The input is completely silent. Check the cable. On a Mac, also allow microphone access:
-        System Settings, Privacy &amp; Security, Microphone.
+        {texts.live.silent}
       </p>
     );
   }
   if (status.clipping) {
     return (
       <p className="banner" role="alert">
-        The signal is too loud for the sound card. Turn it down at the sensor or the card itself; the
-        gain on this page cannot repair it.
+        {texts.live.clipping}
       </p>
     );
   }
   if (status.constantly_loud) {
     return (
       <p className="banner" role="alert">
-        The signal stays above the threshold, so insects cannot be told apart.{" "}
+        {texts.live.constantlyLoud}{" "}
         <button type="button" onClick={onSetThreshold}>
-          Set threshold from background
+          {texts.live.setThreshold}
         </button>
       </p>
     );
