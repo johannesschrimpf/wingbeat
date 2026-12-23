@@ -1,0 +1,133 @@
+"""PyAudio is replaced by a stand-in here, because tests must run without a sound card."""
+
+import numpy as np
+import pytest
+
+from wing.audio import soundcard
+from wing.audio.source import AudioError
+
+PA_INT16 = 8
+
+
+class FakePyAudio:
+    """Two inputs and one output, like a Raspberry Pi with a USB sound card."""
+
+    devices = [
+        {"name": "Speakers", "maxInputChannels": 0, "defaultSampleRate": 44100.0},
+        {"name": "Built-in", "maxInputChannels": 1, "defaultSampleRate": 44100.0},
+        {"name": "USB Audio", "maxInputChannels": 2, "defaultSampleRate": 48000.0},
+    ]
+    supported = {(1, 44100, 1), (2, 48000, 2)}  # device, rate, channels
+    opened = None
+    terminated = 0
+
+    def get_device_count(self):
+        return len(self.devices)
+
+    def get_device_info_by_index(self, index):
+        return self.devices[index] | {"index": index}
+
+    def is_format_supported(self, rate, input_device, input_channels, input_format):
+        if (input_device, int(rate), input_channels) in self.supported:
+            return True
+        raise ValueError("Invalid sample rate")
+
+    def open(self, **options):
+        type(self).opened = options
+        return FakeStream()
+
+    def terminate(self):
+        type(self).terminated += 1
+
+
+class FakeStream:
+    def stop_stream(self):
+        pass
+
+    def close(self):
+        pass
+
+
+@pytest.fixture(autouse=True)
+def pyaudio(monkeypatch):
+    fake = type("Fake", (FakePyAudio,), {"terminated": 0, "opened": None})
+    monkeypatch.setattr(soundcard.pyaudio, "PyAudio", fake)
+    return fake
+
+
+def deliver(pyaudio, values):
+    pyaudio.opened["stream_callback"](np.array(values, dtype="<i2").tobytes(), 0, None, 0)
+
+
+def test_lists_only_devices_that_can_record():
+    assert soundcard.list_input_devices() == ["Built-in", "USB Audio"]
+
+
+def test_opens_the_chosen_card(pyaudio):
+    card = soundcard.SoundCard("Built-in", 44100)
+
+    assert card.name == "Built-in"
+    assert pyaudio.opened["input_device_index"] == 1
+    assert card.sample_rate == 44100
+
+
+def test_never_picks_a_card_by_itself(pyaudio):
+    """The computer's default is usually its own microphone, which would record the room."""
+    with pytest.raises(AudioError, match="No sound card is chosen"):
+        soundcard.SoundCard(None, 44100)
+    assert pyaudio.opened is None
+
+
+def test_does_not_switch_to_another_card_when_the_chosen_one_is_missing(pyaudio):
+    with pytest.raises(AudioError):
+        soundcard.SoundCard("Old Card", 44100)
+    assert pyaudio.opened is None
+
+
+def test_uses_what_the_card_can_do_when_it_rejects_the_wanted_format(pyaudio):
+    card = soundcard.SoundCard("USB Audio", 44100)
+
+    assert card.sample_rate == 48000
+    assert pyaudio.opened["rate"] == 48000
+    assert pyaudio.opened["channels"] == 2
+
+
+def test_read_returns_values_between_minus_one_and_one(pyaudio):
+    card = soundcard.SoundCard("Built-in", 44100)
+    deliver(pyaudio, [0, 16384, -32768])
+
+    np.testing.assert_allclose(card.read(), [0, 0.5, -1])
+
+
+def test_reads_the_left_channel_of_a_stereo_card(pyaudio):
+    card = soundcard.SoundCard("USB Audio", 48000)
+    deliver(pyaudio, [16384, 0, -16384, 0])
+
+    np.testing.assert_allclose(card.read(), [0.5, -0.5])
+
+
+def test_missing_card_is_explained(pyaudio):
+    with pytest.raises(AudioError, match="“Old Card” is not connected"):
+        soundcard.SoundCard("Old Card", 44100)
+    assert pyaudio.terminated == 1
+
+
+def test_card_that_supports_nothing_is_explained(pyaudio):
+    pyaudio.supported = set()
+
+    with pytest.raises(AudioError, match="cannot record"):
+        soundcard.SoundCard("Built-in", 44100)
+
+
+def test_a_card_that_stops_delivering_is_an_error(monkeypatch):
+    monkeypatch.setattr(soundcard, "SECONDS_WITHOUT_AUDIO", 0.05)
+    card = soundcard.SoundCard("Built-in", 44100)
+
+    with pytest.raises(AudioError, match="No audio is arriving"):
+        card.read()
+
+
+def test_closing_releases_the_card(pyaudio):
+    soundcard.SoundCard("Built-in", 44100).close()
+
+    assert pyaudio.terminated == 1

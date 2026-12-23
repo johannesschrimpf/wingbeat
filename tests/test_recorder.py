@@ -1,0 +1,248 @@
+import time
+from datetime import datetime, timedelta
+
+import numpy as np
+import pytest
+
+from wing.audio.source import AudioError
+from wing.detection.detector import DetectorResult
+from wing.recorder import HISTORY_SECONDS, LiveFeed, Recorder
+from wing.settings import Settings, load_settings
+
+
+def wait_until(condition, seconds=4):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        result = condition()
+        if result:
+            return result
+        time.sleep(0.02)
+    pytest.fail("did not happen in time")
+
+
+class ConstantSource:
+    """Delivers the same value for ever."""
+
+    name = "Test card"
+    sample_rate = 44_100
+
+    def __init__(self, value=0.0):
+        self.value = value
+
+    def read(self):
+        time.sleep(0.002)
+        return np.full(2205, self.value)
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def start(tmp_path):
+    running = []
+
+    def start(settings=None, **options):
+        recorder = Recorder(tmp_path, settings or quiet(), **options)
+        running.append(recorder)
+        recorder.start()
+        return recorder
+
+    yield start
+    for recorder in running:
+        recorder.stop()
+
+
+def quiet(**changes):
+    return Settings(simulator_passages_per_minute=0, **changes)
+
+
+def is_listening(recorder):
+    return recorder.status().state == "listening"
+
+
+def test_saves_an_insect_that_passes(start):
+    recorder = start(quiet(gain=2))
+    wait_until(lambda: is_listening(recorder))
+
+    recorder.simulator.send_insect(230)
+    detection = wait_until(recorder.store.find)[0]
+
+    assert detection.frequency_hz == pytest.approx(230, rel=0.02)
+    assert detection.gain == 2
+    assert 10 < detection.temperature_c < 30
+    assert abs(datetime.now().astimezone() - detection.time) < timedelta(seconds=3)
+    assert recorder.store.load_recording(detection) is not None
+    assert recorder.status().detections_today == 1
+
+
+def test_keeps_no_recordings_when_switched_off(start):
+    recorder = start(quiet(save_recordings=False))
+    wait_until(lambda: is_listening(recorder))
+
+    recorder.simulator.send_insect(230)
+    detection = wait_until(recorder.store.find)[0]
+
+    assert detection.recording is None
+
+
+def test_live_feed_marks_the_detection_on_the_level_curve(start):
+    recorder = start()
+    wait_until(lambda: is_listening(recorder))
+    recorder.simulator.send_insect(230)
+    wait_until(recorder.store.find)
+
+    update = recorder.live.since(0)
+
+    (at, detection), *others = update.detections
+    first_level = update.position - len(update.levels)
+    assert others == []
+    assert detection.frequency_hz == pytest.approx(230, rel=0.02)
+    assert max(update.levels[at - first_level : at - first_level + 25]) == max(update.levels)
+
+
+def test_live_feed_returns_only_what_is_new(start):
+    recorder = start()
+    first = wait_until(lambda: recorder.live.since(0).levels and recorder.live.since(0))
+    second = wait_until(
+        lambda: recorder.live.since(first.position).levels and recorder.live.since(first.position)
+    )
+
+    assert second.position == first.position + len(second.levels)
+
+
+def numbered(first, count):
+    """Levels that carry their own number, so that it shows when something is shifted."""
+    numbers = [float(n) for n in range(first, first + count)]
+    return DetectorResult(numbers, [-n for n in numbers], [n + 0.5 for n in numbers], [])
+
+
+def test_live_feed_numbers_the_raw_signal_like_the_levels():
+    feed = LiveFeed()
+    feed.add(numbered(0, 5), [])
+    feed.add(numbered(5, 5), [])
+
+    update = feed.since(7)
+
+    assert update.levels == [7, 8, 9]
+    assert update.raw_low == [-7, -8, -9]
+    assert update.raw_high == [7.5, 8.5, 9.5]
+    assert feed.since(10).raw_low == feed.since(10).raw_high == []
+
+
+def test_live_feed_forgets_levels_and_raw_signal_together():
+    feed = LiveFeed()
+    kept = HISTORY_SECONDS * 100
+    feed.add(numbered(0, kept + 20), [])
+
+    update = feed.since(0)
+
+    assert len(update.levels) == len(update.raw_low) == len(update.raw_high) == kept
+    assert (update.levels[0], update.raw_low[0], update.raw_high[0]) == (20, -20, 20.5)
+
+
+def test_live_feed_shows_the_raw_signal_with_its_offset_and_without_gain(start):
+    recorder = start(quiet(gain=10), open_source=lambda settings: ConstantSource(0.25))
+
+    update = wait_until(lambda: recorder.live.since(0).levels and recorder.live.since(0))
+
+    assert set(update.raw_low) == set(update.raw_high) == {0.25}
+    assert max(update.levels) < 0.01
+
+
+def test_simulated_and_real_detections_are_kept_apart(start, tmp_path):
+    recorder = start(open_source=lambda settings: ConstantSource())
+    simulator_folder = recorder.store.folder
+
+    recorder.apply(quiet(source="soundcard"))
+
+    assert simulator_folder == tmp_path / "simulator"
+    assert recorder.store.folder == tmp_path / "soundcard"
+
+
+def test_new_settings_are_saved_and_used_at_once(start, tmp_path):
+    recorder = start(quiet(simulator_noise=0.01))
+    wait_until(lambda: is_listening(recorder))
+
+    recorder.apply(quiet(simulator_noise=0.01, gain=20))
+
+    assert load_settings(tmp_path).gain == 20
+    position = recorder.live.since(0).position + 10
+    wait_until(lambda: recorder.live.since(position).levels)
+    assert np.median(recorder.live.since(position).levels) > 0.1
+
+
+def test_switches_to_another_source_while_running(start):
+    opened = []
+
+    def open_source(settings):
+        opened.append(settings.source)
+        return ConstantSource()
+
+    recorder = start(open_source=open_source)
+    wait_until(lambda: is_listening(recorder))
+
+    recorder.apply(quiet(source="soundcard"))
+
+    wait_until(lambda: opened == ["simulator", "soundcard"])
+
+
+def test_explains_a_broken_input_and_recovers_when_it_works_again(start):
+    broken = [True]
+
+    def open_source(settings):
+        if broken[0]:
+            raise AudioError("The card is not connected.")
+        return ConstantSource()
+
+    recorder = start(open_source=open_source, retry_seconds=0.05)
+    wait_until(lambda: recorder.status().state == "error")
+    assert recorder.status().message == "The card is not connected."
+
+    broken[0] = False
+    wait_until(lambda: is_listening(recorder))
+    assert recorder.status().message is None
+
+
+def test_keeps_running_when_something_unexpected_fails(start):
+    failures = [OSError("No space left on device")]
+
+    def open_source(settings):
+        if failures:
+            raise failures.pop()
+        return ConstantSource()
+
+    recorder = start(open_source=open_source, retry_seconds=0.3)
+
+    wait_until(lambda: "No space left" in (recorder.status().message or ""))
+    wait_until(lambda: is_listening(recorder))
+
+
+def test_warns_when_the_input_is_completely_silent(start):
+    recorder = start(open_source=lambda settings: ConstantSource(0.0))
+
+    wait_until(lambda: recorder.status().silent)
+
+
+def test_warns_when_the_input_is_too_loud_for_the_sound_card(start):
+    recorder = start(open_source=lambda settings: ConstantSource(1.0))
+
+    wait_until(lambda: recorder.status().clipping)
+    assert not recorder.status().silent
+
+
+def test_a_normal_signal_gives_no_warnings(start):
+    recorder = start()
+    wait_until(lambda: len(recorder.live.since(0).levels) > 50)
+
+    status = recorder.status()
+
+    assert (status.silent, status.clipping, status.constantly_loud) == (False, False, False)
+    assert status.source_name == "Simulator"
+    assert status.folder == str(recorder.store.folder.resolve())
+    assert 0 < status.background_level < 0.05
+
+
+def test_warns_when_the_threshold_is_below_the_background(start):
+    recorder = start(quiet(simulator_noise=0.1, threshold=0.01))
+
+    wait_until(lambda: recorder.status().constantly_loud, seconds=6)

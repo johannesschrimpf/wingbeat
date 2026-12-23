@@ -1,0 +1,229 @@
+import io
+import time
+from datetime import datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+
+from signals import RATE, passage
+from wing import app as app_module
+from wing.app import create_app
+from wing.audio.source import AudioError
+from wing.recorder import Recorder
+from wing.settings import Settings
+
+NOW = datetime.now().astimezone()
+
+
+@pytest.fixture
+def recorder(tmp_path):
+    return Recorder(tmp_path, Settings(simulator_passages_per_minute=0))
+
+
+@pytest.fixture
+def client(recorder):
+    with TestClient(create_app(recorder)) as client:
+        yield client
+
+
+def add(recorder, days_ago=0, frequency=230.0, with_recording=False):
+    return recorder.store.add(
+        time=NOW - timedelta(days=days_ago),
+        frequency_hz=frequency,
+        amplitude=0.4,
+        clarity=0.9,
+        duration_ms=100,
+        temperature_c=20,
+        gain=1,
+        recording=(passage(frequency, 0.2), RATE) if with_recording else None,
+    )
+
+
+def wait_for(client, condition):
+    for _ in range(200):
+        if condition():
+            return
+        time.sleep(0.02)
+    pytest.fail("did not happen in time")
+
+
+def test_lists_detections_newest_first_in_pages(client, recorder):
+    old, new = add(recorder, days_ago=1), add(recorder)
+
+    everything = client.get("/api/detections").json()
+    second_page = client.get("/api/detections", params={"limit": 1, "offset": 1}).json()
+
+    assert everything["total"] == 2
+    assert [d["id"] for d in everything["detections"]] == [new.id, old.id]
+    assert second_page["total"] == 2
+    assert [d["id"] for d in second_page["detections"]] == [old.id]
+
+
+def test_filters_by_day_and_frequency(client, recorder):
+    add(recorder, days_ago=3)
+    add(recorder, frequency=450)
+    wanted = add(recorder)
+
+    found = client.get(
+        "/api/detections",
+        params={"first_day": NOW.date().isoformat(), "min_hz": 200, "max_hz": 300},
+    ).json()
+
+    assert [d["id"] for d in found["detections"]] == [wanted.id]
+
+
+def test_detail_shows_waveform_and_spectrum(client, recorder):
+    detection = add(recorder, with_recording=True)
+
+    detail = client.get(f"/api/detections/{detection.id}").json()
+
+    assert detail["detection"]["frequency_hz"] == 230
+    strongest = max(detail["closeup"]["spectrum"], key=lambda point: point[1])
+    assert strongest[0] == pytest.approx(230, abs=5)
+    milliseconds = [point[0] for point in detail["closeup"]["waveform"]]
+    assert milliseconds[0] == 0
+    assert milliseconds[-1] == pytest.approx(100, abs=2)
+
+
+def test_detail_without_recording(client, recorder):
+    detection = add(recorder)
+
+    assert client.get(f"/api/detections/{detection.id}").json()["closeup"] is None
+
+
+def test_downloads_the_recording(client, recorder):
+    detection = add(recorder, with_recording=True)
+
+    response = client.get(f"/api/detections/{detection.id}/recording")
+
+    assert response.headers["content-type"] == "audio/wav"
+    assert response.content.startswith(b"RIFF")
+
+
+def test_deletes_a_detection(client, recorder):
+    detection = add(recorder)
+
+    assert client.delete(f"/api/detections/{detection.id}").status_code == 204
+    assert client.get("/api/detections").json()["total"] == 0
+    assert client.delete(f"/api/detections/{detection.id}").status_code == 404
+
+
+def test_unknown_detection_is_not_found(client):
+    assert client.get("/api/detections/20260101-000000-000").status_code == 404
+    assert client.get("/api/detections/20260101-000000-000/recording").status_code == 404
+
+
+def test_exports_the_filtered_detections(client, recorder):
+    add(recorder, frequency=450)
+    add(recorder)
+
+    csv = client.get("/api/export.csv", params={"max_hz": 300})
+    excel = client.get("/api/export.xlsx", params={"max_hz": 300})
+
+    assert len(csv.text.splitlines()) == 2
+    assert "attachment" in csv.headers["content-disposition"]
+    assert load_workbook(io.BytesIO(excel.content)).active.max_row == 2
+    assert ".xlsx" in excel.headers["content-disposition"]
+
+
+def test_analysis_without_dates_covers_everything_so_far(client, recorder):
+    add(recorder, days_ago=9)
+    add(recorder)
+
+    result = client.get("/api/analysis").json()
+
+    assert result["total"] == 2
+    assert result["time_unit"] == "day"
+    assert len(result["over_time"]) == 10
+
+
+def test_changes_one_setting_and_keeps_the_others(client, recorder):
+    response = client.patch("/api/settings", json={"gain": 5})
+
+    assert response.json()["gain"] == 5
+    assert client.get("/api/settings").json()["simulator_passages_per_minute"] == 0
+    assert recorder.settings.gain == 5
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"min_frequency": 900, "max_frequency": 300}, "lowest wing beat must be below"),
+        ({"gain": 1000}, "gain"),
+        ({"nonsense": 1}, "nonsense"),
+    ],
+)
+def test_explains_settings_that_make_no_sense(client, recorder, change, message):
+    before = recorder.settings
+
+    response = client.patch("/api/settings", json=change)
+
+    assert response.status_code == 422
+    assert message in response.json()["detail"]
+    assert recorder.settings == before
+
+
+def test_lists_sound_cards(client, monkeypatch):
+    monkeypatch.setattr(app_module, "list_input_devices", lambda: ["USB Audio"])
+
+    assert client.get("/api/devices").json() == ["USB Audio"]
+
+
+def test_live_stream_delivers_levels_status_and_detections(client, recorder):
+    wait_for(client, lambda: recorder.simulator)
+
+    with client.websocket_connect("/api/live") as live:
+        first = live.receive_json()
+        client.post("/api/simulator/insect", json={"frequency": 230})
+        detections = []
+        while not detections:
+            message = live.receive_json()
+            detections = message["detections"]
+
+    assert first["status"]["state"] in ("starting", "listening")
+    assert detections[0]["detection"]["frequency_hz"] == pytest.approx(230, rel=0.02)
+    assert detections[0]["at"] < message["position"]
+
+
+def test_live_stream_delivers_the_raw_signal_with_every_level(client, recorder):
+    wait_for(client, lambda: recorder.live.position > 0)
+
+    with client.websocket_connect("/api/live") as live:
+        message = live.receive_json()
+
+    assert len(message["raw_low"]) == len(message["raw_high"]) == len(message["levels"]) > 0
+    assert min(message["raw_low"]) < 0 < max(message["raw_high"])
+
+
+def test_simulator_can_knock(client, recorder):
+    wait_for(client, lambda: recorder.simulator)
+
+    client.post("/api/simulator/knock")
+
+    wait_for(client, lambda: recorder.status().ignored == 1)
+
+
+def test_simulator_adds_sample_data(client):
+    wait_for(client, lambda: client.get("/api/status").json()["state"] == "listening")
+
+    added = client.post("/api/simulator/sample-data", json={"days": 3}).json()["added"]
+
+    assert added == client.get("/api/detections").json()["total"] > 0
+
+
+def test_simulator_controls_are_refused_while_a_sound_card_is_used(tmp_path):
+    def no_card(settings):
+        raise AudioError("not connected")
+
+    recorder = Recorder(tmp_path, Settings(source="soundcard"), open_source=no_card)
+    with TestClient(create_app(recorder)) as client:
+        for path, body in (("insect", {"frequency": 230}), ("knock", {}), ("sample-data", {})):
+            assert client.post(f"/api/simulator/{path}", json=body).status_code == 409
+        assert client.get("/api/detections").json()["total"] == 0
+
+
+def test_lists_the_simulated_species(client):
+    species = client.get("/api/simulator/species").json()
+
+    assert {"name": "Honeybee", "frequency": 230} in species

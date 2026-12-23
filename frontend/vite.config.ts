@@ -1,0 +1,10 @@
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [react()],
+  // The finished interface becomes part of the Python program, which then needs no Node.js.
+  build: { outDir: "../src/wing/web", emptyOutDir: true },
+  // While developing, `npm run dev` passes requests on to a running `uv run wing`.
+  server: { proxy: { "/api": { target: "http://127.0.0.1:8000", ws: true } } },
+});

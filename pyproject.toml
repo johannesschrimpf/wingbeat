@@ -1,0 +1,42 @@
+[project]
+name = "wing"
+version = "0.1.0"
+description = "Detects insects by their wing beat, with a web interface for live view and analysis."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "numpy>=2.0",
+    "openpyxl>=3.1",
+    "pyaudio>=0.2.14",
+    "scipy>=1.14",
+    "uvicorn[standard]>=0.32",
+]
+
+[project.scripts]
+wing = "wing.main:main"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27",
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/wing"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
