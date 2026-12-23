@@ -12,6 +12,13 @@ def test_settings_survive_a_restart(tmp_path):
     assert (loaded.gain, loaded.source, loaded.device) == (7.5, "soundcard", "USB Audio")
 
 
+def test_a_card_saved_with_its_number_is_known_by_its_name_alone(tmp_path):
+    """The first version saved the number, which the list of cards on the page does not contain."""
+    (tmp_path / "settings.json").write_text('{"device": "USB PnP Sound Device: Audio (hw:1,0)"}')
+
+    assert load_settings(tmp_path).device == "USB PnP Sound Device: Audio"
+
+
 def test_first_start_uses_defaults(tmp_path):
     assert load_settings(tmp_path) == Settings()
 

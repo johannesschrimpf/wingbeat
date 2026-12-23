@@ -158,3 +158,85 @@ def test_closing_releases_the_card(pyaudio):
     soundcard.SoundCard("Built-in", 44100).close()
 
     assert pyaudio.terminated == 1
+
+
+def raspberry_pi(*names):
+    """Inputs with these names, listed the way PortAudio does on Linux: after the outputs of the
+    computer itself and before aliases such as "default", which mean whichever card comes first."""
+    return [
+        {"name": "vc4-hdmi-0: MAI PCM i2s-hifi-0 (hw:0,0)", "maxInputChannels": 0},
+        *({"name": name, "maxInputChannels": 1, "defaultSampleRate": 44100.0} for name in names),
+        {"name": "sysdefault", "maxInputChannels": 128, "defaultSampleRate": 48000.0},
+        {"name": "default", "maxInputChannels": 128, "defaultSampleRate": 48000.0},
+    ]
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [
+        "USB PnP Sound Device: Audio",
+        "USB PnP Sound Device: Audio (hw:1,0)",
+        "USB PnP Sound Device: Audio (plughw:1,0)",
+    ],
+)
+def test_finds_the_card_when_linux_has_given_it_another_number(pyaudio, saved):
+    pyaudio.devices = raspberry_pi("Webcam: Audio (hw:1,0)", "USB PnP Sound Device: Audio (hw:2,0)")
+    pyaudio.supported = {(2, 44100, 1)}
+
+    card = soundcard.SoundCard(saved, 44100)
+
+    assert pyaudio.opened["input_device_index"] == 2
+    assert card.name == "USB PnP Sound Device: Audio"
+
+
+def test_lists_a_card_under_the_same_name_whatever_its_number(pyaudio):
+    """The settings page compares this list with the saved name."""
+    pyaudio.devices = raspberry_pi("USB PnP Sound Device: Audio (hw:1,0)")
+    before = soundcard.list_input_devices()
+    pyaudio.devices = raspberry_pi("USB PnP Sound Device: Audio (hw:3,0)")
+    after = soundcard.list_input_devices()
+
+    assert before == after == ["USB PnP Sound Device: Audio"]
+
+
+def test_does_not_confuse_cards_whose_names_only_begin_alike(pyaudio):
+    pyaudio.devices = raspberry_pi("USB Audio 2: Audio (hw:1,0)")
+
+    with pytest.raises(AudioError, match="“USB Audio: Audio” is not connected"):
+        soundcard.SoundCard("USB Audio: Audio (hw:1,0)", 44100)
+    assert pyaudio.opened is None
+
+
+@pytest.mark.parametrize("alias", ["default", "sysdefault"])
+def test_does_not_open_an_alias_that_may_mean_any_card(pyaudio, alias):
+    pyaudio.devices = raspberry_pi("USB PnP Sound Device: Audio (hw:1,0)")
+
+    with pytest.raises(AudioError, match="not connected"):
+        soundcard.SoundCard(alias, 44100)
+    assert pyaudio.opened is None
+
+
+def test_two_cards_with_the_same_name_are_explained(pyaudio):
+    """The number does not help: after a restart it may belong to the other card."""
+    pyaudio.devices = raspberry_pi("USB Mic: Audio (hw:1,0)", "USB Mic: Audio (hw:2,0)")
+
+    with pytest.raises(AudioError, match="More than one .* is called “USB Mic: Audio”") as error:
+        soundcard.SoundCard("USB Mic: Audio (hw:1,0)", 44100)
+    assert error.value.code == "card_ambiguous"
+    assert pyaudio.opened is None
+    assert pyaudio.terminated == 1
+    assert soundcard.list_input_devices() == ["USB Mic: Audio"]
+
+
+def test_a_card_that_cannot_be_stopped_any_more_is_still_released(pyaudio, monkeypatch):
+    """Otherwise PortAudio keeps its old list of cards, and the card is never found again."""
+
+    def unplugged(_stream):
+        raise OSError("Unanticipated host error")
+
+    card = soundcard.SoundCard("Built-in", 44100)
+    monkeypatch.setattr(FakeStream, "stop_stream", unplugged)
+    monkeypatch.setattr(FakeStream, "close", unplugged)
+    card.close()
+
+    assert pyaudio.terminated == 1

@@ -9,6 +9,7 @@ The files may be edited, copied or deleted by hand at any time, even while the p
 import csv
 import logging
 import re
+import shutil
 import threading
 import wave
 from collections.abc import Iterator
@@ -20,7 +21,14 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
+MIN_FREE_BYTES = 100_000_000
+"""With less free space the disk counts as full. The rest is left for the computer itself."""
+
 ID_PATTERN = re.compile(r"(\d{8}-\d{6}-\d{3})(-\d+)?")
+
+
+class DiskFullError(Exception):
+    """Nothing can be saved any more. The message is shown to the user."""
 
 
 @dataclass(frozen=True)
@@ -57,6 +65,15 @@ class DetectionStore:
         self._lock = threading.RLock()
         self._read_files: dict[Path, tuple[tuple[int, int], list[Detection]]] = {}
 
+    def check_space(self) -> None:
+        """Raises an error if the disk is full."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(self.folder).free < MIN_FREE_BYTES:
+            raise DiskFullError(
+                "The disk is full, so no insects can be saved. "
+                "Make space there, for example by moving old recordings to another computer."
+            )
+
     def add(
         self,
         *,
@@ -70,6 +87,7 @@ class DetectionStore:
         recording: tuple[np.ndarray, int] | None = None,
     ) -> Detection:
         """Saves a detection. `recording` is the audio (-1 to 1) and its sample rate."""
+        self.check_space()
         time = time if time.tzinfo else time.astimezone()
         with self._lock:
             new_id = self._unused_id(time)

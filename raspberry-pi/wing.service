@@ -1,0 +1,20 @@
+# Starts Wing together with the Raspberry Pi and starts it again if it ever stops.
+# How to install it: see "Run it on a Raspberry Pi" in README.md.
+
+[Unit]
+Description=Wing, detects insects by their wing beat
+# Never give up, no matter how often it has to be started again.
+StartLimitIntervalSec=0
+
+[Service]
+User=USERNAME
+SupplementaryGroups=audio
+WorkingDirectory=FOLDER
+ExecStart="FOLDER/.venv/bin/wing" --host 0.0.0.0
+Restart=always
+RestartSec=5
+# The sound libraries report every kind of device they do not find. Wing's own messages say enough.
+LogFilterPatterns=~^(ALSA lib|Cannot connect to server|jack server|JackShm)
+
+[Install]
+WantedBy=multi-user.target

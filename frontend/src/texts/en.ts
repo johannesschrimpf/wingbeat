@@ -45,6 +45,10 @@ export const en = {
     card_stopped: "No audio is arriving from “{card}”. Is it still plugged in?",
     card_unsuitable: "“{card}” cannot record in a format this program understands.",
     card_not_opened: "The sound card could not be opened: {reason}",
+    card_ambiguous:
+      "More than one connected sound card is called “{card}”, so they cannot be told apart. Unplug all but one.",
+    disk_full:
+      "The disk is full, so no insects can be saved. Make space there, for example by moving old recordings to another computer.",
     interrupted: "Recording was interrupted: {reason}",
     detection_gone: "This detection does not exist any more.",
     no_recording: "No recording was kept of this detection.",

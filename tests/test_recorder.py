@@ -1,9 +1,13 @@
+import logging
+import shutil
 import time
+from collections import namedtuple
 from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
 
+from wing import storage
 from wing.audio.source import AudioError
 from wing.detection.detector import DetectorResult
 from wing.recorder import HISTORY_SECONDS, LiveFeed, Recorder
@@ -263,6 +267,60 @@ def test_keeps_running_when_something_unexpected_fails(start):
     assert recorder.status().message_code == "interrupted"
     assert recorder.status().message_values == {"reason": "No space left on device"}
     wait_until(lambda: is_listening(recorder))
+
+
+@pytest.fixture
+def free_space(monkeypatch):
+    """The free space on the disk in bytes; tests can change it."""
+    free = [storage.MIN_FREE_BYTES]
+    usage = namedtuple("usage", "free")
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage(free[0]))
+    return free
+
+
+def test_a_full_disk_is_reported_until_there_is_space_again(start, free_space, tmp_path):
+    recorder = start(retry_seconds=0.02)
+    wait_until(lambda: is_listening(recorder))
+
+    free_space[0] -= 1
+    recorder.simulator.send_insect(230)
+    wait_until(lambda: recorder.status().state == "error")
+
+    seen = set()
+    for _ in range(20):
+        seen.add(recorder.status().message)
+        time.sleep(0.01)
+    assert len(seen) == 1
+    assert "The disk is full" in seen.pop()
+    assert list(tmp_path.rglob("*.wav")) == list(tmp_path.rglob("*.csv")) == []
+
+    free_space[0] += 1
+    wait_until(lambda: is_listening(recorder))
+    recorder.simulator.send_insect(230)
+    wait_until(recorder.store.find)
+
+
+def test_a_full_disk_is_noticed_before_the_first_insect_is_lost(start, free_space):
+    free_space[0] = 0
+    recorder = start()
+
+    wait_until(lambda: "The disk is full" in (recorder.status().message or ""))
+    assert recorder.status().message_code == "disk_full"
+
+
+def test_a_lasting_problem_is_logged_once(start, caplog):
+    """Otherwise a card that stays unplugged fills the log."""
+    attempts = []
+
+    def open_source(settings):
+        attempts.append(settings)
+        raise AudioError("The card is not connected.")
+
+    with caplog.at_level(logging.WARNING):
+        start(open_source=open_source, retry_seconds=0.01)
+        wait_until(lambda: len(attempts) > 3)
+
+    assert [record.message for record in caplog.records] == ["The card is not connected."]
 
 
 def test_warns_when_the_input_is_completely_silent(start):

@@ -42,6 +42,10 @@ export const de: Texts = {
     card_stopped: "Von „{card}“ kommt kein Signal mehr. Ist die Soundkarte noch eingesteckt?",
     card_unsuitable: "„{card}“ kann in keinem Format aufnehmen, das dieses Programm versteht.",
     card_not_opened: "Die Soundkarte ließ sich nicht öffnen: {reason}",
+    card_ambiguous:
+      "Es sind mehrere Soundkarten mit dem Namen „{card}“ angeschlossen, deshalb lassen sie sich nicht unterscheiden. Stecke alle bis auf eine aus.",
+    disk_full:
+      "Der Speicher ist voll, deshalb können keine Insekten gespeichert werden. Schaffe Platz, zum Beispiel indem du alte Aufnahmen auf einen anderen Computer verschiebst.",
     interrupted: "Die Aufnahme wurde unterbrochen: {reason}",
     detection_gone: "Dieses Insekt ist nicht mehr gespeichert.",
     no_recording: "Von diesem Insekt wurde keine Aufnahme gespeichert.",
